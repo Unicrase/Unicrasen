@@ -156,8 +156,6 @@ local L = {
 		graphTitle = "ГРАФИК FPS (РЕАЛЬНОЕ ВРЕМЯ)",
 		autoReapply = "Авто-удержание лимита",
 		autoReapplyDesc = "Возвращает лимит после сворачивания и сбросов",
-		vsyncHeadroom = "Буфер под VSync 120 Гц (+15 FPS)",
-		vsyncHeadroomDesc = "Задаёт планировщику +15 FPS запаса (120→135), убирая просадки 90–120 из-за VSync",
 		smoothPacing = "Анти-фриз стабилизатор кадров",
 		smoothPacingDesc = "Автоматически держит ровный фреймпейсинг без скачков и фризов",
 		adaptiveBoost = "Адаптивный авто-буст",
@@ -240,8 +238,6 @@ local L = {
 		noDynamicLightsDesc = "Отключает PointLight, SpotLight, SurfaceLight",
 		lowQuality = "Мин. качество рендера",
 		lowQualityDesc = "QualityLevel = 1 (снижает нагрузку на GPU)",
-		noMsaa = "Отключить MSAA (1.5K/2K экраны)",
-		noMsaaDesc = "FIntDebugForceMSAASamples=1 — снижает нагрузку GPU и нагрев",
 		antiFreezeFlags = "Анти-фриз рендера (FFlags)",
 		antiFreezeFlagsDesc = "Убирает микрофризы стриминга, LOD, композитора текстур и FIB3",
 		watchNew = "Авто-оптимизация новых объектов",
@@ -330,8 +326,6 @@ local L = {
 		graphTitle = "LIVE FPS GRAPH",
 		autoReapply = "Auto Re-Apply Cap",
 		autoReapplyDesc = "Re-applies cap after app switch or resets",
-		vsyncHeadroom = "120Hz VSync Headroom (+15 FPS)",
-		vsyncHeadroomDesc = "Adds +15 scheduler margin (120→135) to stop 90–120 VSync wobble",
 		smoothPacing = "Anti-Freeze Frame Pacer",
 		smoothPacingDesc = "Keeps frametimes flat & stutter-free under heavy load",
 		adaptiveBoost = "Adaptive Auto-Boost",
@@ -414,8 +408,6 @@ local L = {
 		noDynamicLightsDesc = "Disables PointLight, SpotLight, SurfaceLight",
 		lowQuality = "Min Render Quality",
 		lowQualityDesc = "QualityLevel = 1 (reduces mobile GPU load)",
-		noMsaa = "Disable MSAA (1.5K/2K Displays)",
-		noMsaaDesc = "FIntDebugForceMSAASamples=1 — cuts GPU load & heat",
 		antiFreezeFlags = "Anti-Freeze Render Flags (FFlags)",
 		antiFreezeFlagsDesc = "Reduces texture compositor, CSG LOD, terrain & FIB3 stalls",
 		watchNew = "Auto-Optimize New Objects",
@@ -580,15 +572,7 @@ local HINTS = {
 		},
 		antiFreezeFlags = {
 			title = "Анти-фриз рендера (FFlags)",
-			body = "Применяет обратимые мобильные FFlags против микрофризов:\n• ограничивает потоки композитора текстур (DFIntTextureCompositorActiveJobs=1), чтобы загрузка скинов не вешала кадры;\n• убирает рывки смены LOD у Union (DFIntCSGLevelOfDetailSwitchingDistance=0);\n• ограничивает скачки пересчёта динамической сетки освещения (FIntRenderLocalLightUpdatesMax=1);\n• уменьшает размер атласа текстур Terrain (256px) и отключает тяжёлую компиляцию FIB3/Bloom на низком FRM.\n\n100% обратимо при отключении или выгрузке.",
-		},
-		vsyncHeadroom = {
-			title = "Буфер под VSync 120 Гц (+15 FPS)",
-			body = "На Android 120 Гц программный лимит setfpscap(120) конфликтует с аппаратным VSync экрана (8.33 мс): малейшее опоздание таймера на 0.2 мс пропускает кадр VSync и даёт скачки 90–120 FPS.\n\nС буфером +15 (120→135, 90→105) кадр успевает завершиться ДО окна VSync, а аппаратный VSync экрана всё равно ровно держит 120 Гц без перегрева.",
-		},
-		noMsaa = {
-			title = "Отключить MSAA (1.5K/2K экраны)",
-			body = "Ставит FIntDebugForceMSAASamples=1 (убирает сглаживание MSAA). На чётких 1.5K/2K экранах (как 2712×1220 на POCO X7 Pro) сглаживание почти незаметно глазу, но сильно нагружает GPU, греет чип и запускает троттлинг.\n\n100% обратимо.",
+			body = "Применяет обратимые мобильные FFlags против микрофризов:\n• ограничивает потоки композитора текстур (DFIntTextureCompositorActiveJobs=1), чтобы загрузка скинов не вешала кадры;\n• убирает рывки смены LOD у Union (DFIntCSGLevelOfDetailSwitchingDistance=0);\n• уменьшает размер атласа текстур Terrain (256px) и отключает тяжёлую компиляцию FIB3/Bloom на низком FRM.\n\n100% обратимо при отключении или выгрузке.",
 		},
 		smoothPacing = {
 			title = "Анти-фриз стабилизатор кадров",
@@ -742,15 +726,7 @@ local HINTS = {
 		},
 		antiFreezeFlags = {
 			title = "Anti-Freeze Render Flags (FFlags)",
-			body = "Applies reversible mobile FFlags that target frame-time spikes:\n• limits texture compositor worker jobs (DFIntTextureCompositorActiveJobs=1) so loading avatars doesn't stall frames;\n• removes Union CSG LOD pop-in stalls;\n• caps local light-grid CPU update spikes (FIntRenderLocalLightUpdatesMax=1);\n• reduces Terrain texture atlas size (256px) and skips heavy FIB3/low-FRM bloom spikes.\n\n100% reversible on disable or unload.",
-		},
-		vsyncHeadroom = {
-			title = "120Hz VSync Headroom (+15 FPS)",
-			body = "On 120Hz Android displays, setfpscap(120) fights hardware SurfaceFlinger VSync (8.33ms): even 0.2ms Linux timer slack misses the VSync window and drops a frame, causing 90–120 FPS wobble.\n\nAdding +15 headroom (120→135, 90→105) finishes frames slightly BEFORE the VSync fence while hardware VSync still caps display output smoothly at 120Hz.",
-		},
-		noMsaa = {
-			title = "Disable MSAA (1.5K/2K Displays)",
-			body = "Sets FIntDebugForceMSAASamples=1 to turn off MSAA antialiasing. On crisp high-PPI 1.5K/2K phone screens, MSAA is barely visible yet burns major GPU bandwidth and triggers thermal throttling faster.\n\n100% reversible.",
+			body = "Applies reversible mobile FFlags that target frame-time spikes:\n• limits texture compositor worker jobs (DFIntTextureCompositorActiveJobs=1) so loading avatars doesn't stall frames;\n• removes Union CSG LOD pop-in stalls;\n• reduces Terrain texture atlas size (256px) and skips heavy FIB3/low-FRM bloom spikes.\n\n100% reversible on disable or unload.",
 		},
 		smoothPacing = {
 			title = "Anti-Freeze Frame Pacer",
@@ -821,7 +797,6 @@ local DEFAULT_CFG = {
 	Enabled = true,
 	TargetFps = 120,
 	AutoReapply = true,
-	VsyncHeadroom = true,
 	SmoothPacing = false,
 	AdaptiveBoost = false,
 	Preset = "balanced",
@@ -843,7 +818,6 @@ local DEFAULT_CFG = {
 	HideAccessories = false,
 	NoDynamicLights = false,
 	LowRenderQuality = true,
-	NoMsaa = true,
 	AntiFreezeFlags = true,
 	WatchNewObjects = true,
 
@@ -864,11 +838,11 @@ local DEFAULT_CFG = {
 }
 
 local PROFILE_KEYS = {
-	"Enabled", "TargetFps", "AutoReapply", "VsyncHeadroom", "SmoothPacing", "AdaptiveBoost", "Preset",
+	"Enabled", "TargetFps", "AutoReapply", "SmoothPacing", "AdaptiveBoost", "Preset",
 	"NetEnabled", "NetPacketDrain", "NetAntiTelemetry", "NetZeroReplicationLag", "ServerMinPlayers",
 	"FrmLevel", "NoShadows", "NoPostFx", "LowLighting", "NoGrassWater",
 	"NoParticles", "SimpleMaterials", "NoTextures", "HideAccessories",
-	"NoDynamicLights", "LowRenderQuality", "NoMsaa", "AntiFreezeFlags", "WatchNewObjects",
+	"NoDynamicLights", "LowRenderQuality", "AntiFreezeFlags", "WatchNewObjects",
 }
 
 local CFG = {}
@@ -1091,15 +1065,6 @@ function Unlocker.effectiveTarget()
 	return CFG.TargetFps
 end
 
--- Фактический лимит планировщика: с буфером +15 под Android VSync (120→135) убирает просадки 90–120 из-за рассинхрона таймера
-function Unlocker.scheduledCap()
-	local target = Unlocker.effectiveTarget()
-	if CFG.Enabled and CFG.VsyncHeadroom and target >= 60 and target <= 144 then
-		return target + 15
-	end
-	return target
-end
-
 function Unlocker.resetPacing()
 	State.pacingCap = nil
 	State.pacingBadTime = 0
@@ -1108,7 +1073,7 @@ end
 
 function Unlocker.apply()
 	if not State.alive then return end
-	local target = Unlocker.scheduledCap()
+	local target = Unlocker.effectiveTarget()
 	local usedCap, usedFlag = false, false
 	local appliedNum = target
 
@@ -1680,14 +1645,8 @@ function Boost.applyGlobals()
 	end
 	if CFG.NoGrassWater then
 		if FFlagMgr.set("FFlagGlobalWindRendering", "False", "True") then gCount += 1 end
-		if FFlagMgr.set("FIntFRMMinGrassDistance", "0", "100") then gCount += 1 end
-		if FFlagMgr.set("FIntFRMMaxGrassDistance", "0", "290") then gCount += 1 end
-		if FFlagMgr.set("FIntRenderGrassDetailStrands", "0", "1") then gCount += 1 end
 	else
 		FFlagMgr.reset("FFlagGlobalWindRendering")
-		FFlagMgr.reset("FIntFRMMinGrassDistance")
-		FFlagMgr.reset("FIntFRMMaxGrassDistance")
-		FFlagMgr.reset("FIntRenderGrassDetailStrands")
 	end
 	if CFG.NoTextures then
 		if FFlagMgr.set("DFFlagTextureQualityOverrideEnabled", "True", "False") then gCount += 1 end
@@ -1696,20 +1655,13 @@ function Boost.applyGlobals()
 		FFlagMgr.reset("DFFlagTextureQualityOverrideEnabled")
 		FFlagMgr.reset("DFIntTextureQualityOverride")
 	end
-	if CFG.NoMsaa then
-		if FFlagMgr.set("FIntDebugForceMSAASamples", "1", "4") then gCount += 1 end
-	else
-		FFlagMgr.reset("FIntDebugForceMSAASamples")
-	end
 
-	-- Обратимые мобильные FFlags против микрофризов (композитор текстур, LOD Union, сетка света, атлас Terrain, FIB3)
+	-- Обратимые мобильные FFlags против микрофризов (композитор текстур, LOD Union, атлас Terrain, FIB3)
 	if CFG.AntiFreezeFlags then
 		if FFlagMgr.set("DFIntTextureCompositorActiveJobs", "1", "4") then gCount += 1 end
 		if FFlagMgr.set("FFlagDebugForceFutureIsBrightPhase3", "False", "True") then gCount += 1 end
 		if FFlagMgr.set("DFIntCSGLevelOfDetailSwitchingDistance", "0", "1") then gCount += 1 end
 		if FFlagMgr.set("DFIntCSGLevelOfDetailSwitchingDistanceL12", "0", "2") then gCount += 1 end
-		if FFlagMgr.set("FIntRenderLocalLightUpdatesMax", "1", "8") then gCount += 1 end
-		if FFlagMgr.set("FIntRenderLocalLightUpdatesMin", "1", "1") then gCount += 1 end
 		if FFlagMgr.set("FIntTerrainOTAMaxTextureSize", "256", "1024") then gCount += 1 end
 		if FFlagMgr.set("FFlagRenderNoLowFrmBloom", "True", "False") then gCount += 1 end
 	else
@@ -1717,8 +1669,6 @@ function Boost.applyGlobals()
 		FFlagMgr.reset("FFlagDebugForceFutureIsBrightPhase3")
 		FFlagMgr.reset("DFIntCSGLevelOfDetailSwitchingDistance")
 		FFlagMgr.reset("DFIntCSGLevelOfDetailSwitchingDistanceL12")
-		FFlagMgr.reset("FIntRenderLocalLightUpdatesMax")
-		FFlagMgr.reset("FIntRenderLocalLightUpdatesMin")
 		FFlagMgr.reset("FIntTerrainOTAMaxTextureSize")
 		FFlagMgr.reset("FFlagRenderNoLowFrmBloom")
 	end
@@ -1916,7 +1866,6 @@ function Boost.restoreAll()
 	CFG.HideAccessories = false
 	CFG.NoDynamicLights = false
 	CFG.LowRenderQuality = false
-	CFG.NoMsaa = false
 	CFG.AntiFreezeFlags = false
 
 	Boost.applyGlobals()
@@ -1956,25 +1905,25 @@ local PRESETS = {
 		FrmLevel = 0, NoShadows = false, NoPostFx = false, LowLighting = false,
 		NoGrassWater = false, NoParticles = false, SimpleMaterials = false,
 		NoTextures = false, HideAccessories = false, NoDynamicLights = false,
-		LowRenderQuality = false, NoMsaa = false, AntiFreezeFlags = false,
+		LowRenderQuality = false, AntiFreezeFlags = false,
 	},
 	balanced = {
 		FrmLevel = 0, NoShadows = true, NoPostFx = true, LowLighting = true,
 		NoGrassWater = true, NoParticles = false, SimpleMaterials = false,
 		NoTextures = false, HideAccessories = false, NoDynamicLights = false,
-		LowRenderQuality = true, NoMsaa = true, AntiFreezeFlags = true,
+		LowRenderQuality = true, AntiFreezeFlags = true,
 	},
 	ultra = {
 		FrmLevel = 1, NoShadows = true, NoPostFx = true, LowLighting = true,
 		NoGrassWater = true, NoParticles = true, SimpleMaterials = true,
 		NoTextures = false, HideAccessories = true, NoDynamicLights = false,
-		LowRenderQuality = true, NoMsaa = true, AntiFreezeFlags = true,
+		LowRenderQuality = true, AntiFreezeFlags = true,
 	},
 	potato = {
 		FrmLevel = 1, NoShadows = true, NoPostFx = true, LowLighting = true,
 		NoGrassWater = true, NoParticles = true, SimpleMaterials = true,
 		NoTextures = true, HideAccessories = true, NoDynamicLights = true,
-		LowRenderQuality = true, NoMsaa = true, AntiFreezeFlags = true,
+		LowRenderQuality = true, AntiFreezeFlags = true,
 	},
 }
 
@@ -2029,7 +1978,6 @@ local Metrics = {
 
 	-- Память и Heartbeat (реальные API Stats)
 	ramMb = nil,
-	lastRamAt = 0,
 	hbMs = nil,
 }
 
@@ -2237,12 +2185,8 @@ local function recomputeMetrics()
 	local okT, r, s = pcall(readNetTraffic)
 	if okT then Metrics.recvKbps, Metrics.sendKbps = r, s end
 
-	local nowClock = os.clock()
-	if Metrics.ramMb == nil or (nowClock - Metrics.lastRamAt) >= 2.0 then
-		Metrics.lastRamAt = nowClock
-		local okM, mb = pcall(getTotalMemMb)
-		if okM and type(mb) == "number" and mb > 0 then Metrics.ramMb = mb end
-	end
+	local okM, mb = pcall(getTotalMemMb)
+	if okM and type(mb) == "number" and mb > 0 then Metrics.ramMb = mb end
 
 	if Env.hasHbTime then
 		local okH, hb = pcall(getHbTimeMs)
@@ -3436,10 +3380,7 @@ local function buildFpsTab()
 			setTxt(apiLbl, string.format(tr("statusStock"), measured))
 			return
 		end
-		local eff = Unlocker.effectiveTarget()
-		local sched = Unlocker.scheduledCap()
-		local capTxt = CFG.TargetFps == 0 and tr("maxLabel")
-			or ((sched > eff) and (tostring(CFG.TargetFps) .. "→" .. tostring(sched)) or tostring(CFG.TargetFps))
+		local capTxt = CFG.TargetFps == 0 and tr("maxLabel") or tostring(CFG.TargetFps)
 		if CFG.SmoothPacing and State.pacingCap ~= nil and State.pacingCap ~= CFG.TargetFps then
 			apiDot.BackgroundColor3 = C.Accent
 			setTxt(apiLbl, string.format(tr("statusStabilized"), State.pacingCap, capTxt, measured, State.activeMethod))
@@ -3478,8 +3419,6 @@ local function buildFpsTab()
 		CFG.Enabled = true
 		CFG.TargetFps = 120
 		CFG.AutoReapply = true
-		CFG.VsyncHeadroom = true
-		CFG.NoMsaa = true
 		CFG.AntiFreezeFlags = true
 		CFG.NetEnabled = true
 		CFG.NetPacketDrain = true
@@ -3798,16 +3737,7 @@ local function buildFpsTab()
 		saveConfig()
 	end)
 
-	addToggleCard(page, "vsyncHeadroom", "vsyncHeadroomDesc", 12, function()
-		return CFG.VsyncHeadroom
-	end, function(val)
-		CFG.VsyncHeadroom = val
-		Unlocker.apply()
-		updateApiBanner()
-		saveConfig()
-	end)
-
-	addToggleCard(page, "smoothPacing", "smoothPacingDesc", 13, function()
+	addToggleCard(page, "smoothPacing", "smoothPacingDesc", 12, function()
 		return CFG.SmoothPacing
 	end, function(val)
 		CFG.SmoothPacing = val
@@ -3817,7 +3747,7 @@ local function buildFpsTab()
 		saveConfig()
 	end)
 
-	addToggleCard(page, "adaptiveBoost", "adaptiveBoostDesc", 14, function()
+	addToggleCard(page, "adaptiveBoost", "adaptiveBoostDesc", 13, function()
 		return CFG.AdaptiveBoost
 	end, function(val)
 		CFG.AdaptiveBoost = val
@@ -3825,7 +3755,7 @@ local function buildFpsTab()
 		saveConfig()
 	end)
 
-	addToggleCard(page, "afkMode", "afkModeDesc", 15, function()
+	addToggleCard(page, "afkMode", "afkModeDesc", 14, function()
 		return State.afk3dOff
 	end, function(val)
 		setAfk3d(val)
@@ -4540,9 +4470,8 @@ local function buildBoostTab()
 	addBoostToggle("HideAccessories", "hideAccessories", "hideAccessoriesDesc", 14, false)
 	addBoostToggle("NoDynamicLights", "noDynamicLights", "noDynamicLightsDesc", 15, false)
 	addBoostToggle("LowRenderQuality", "lowQuality", "lowQualityDesc", 16, true)
-	addBoostToggle("NoMsaa", "noMsaa", "noMsaaDesc", 17, true)
-	addBoostToggle("AntiFreezeFlags", "antiFreezeFlags", "antiFreezeFlagsDesc", 18, true)
-	addToggleCard(page, "watchNew", "watchNewDesc", 19, function()
+	addBoostToggle("AntiFreezeFlags", "antiFreezeFlags", "antiFreezeFlagsDesc", 17, true)
+	addToggleCard(page, "watchNew", "watchNewDesc", 18, function()
 		return CFG.WatchNewObjects
 	end, function(val)
 		CFG.WatchNewObjects = val
@@ -5288,10 +5217,9 @@ end
 task.spawn(function()
 	local PACING_TIERS = {30, 45, 60, 90, 120, 144, 240}
 	local elapsedWatchdog = 0
-	local elapsedNoRead = 0
 	local elapsedRepl = 0
 	while State.alive do
-		local step = (State.menuOpen or Bench.active) and 0.25 or (CFG.ShowHud and 0.50 or 1.0)
+		local step = (State.menuOpen or Bench.active) and 0.25 or 0.50
 		task.wait(step)
 		if not State.alive then break end
 
@@ -5303,16 +5231,11 @@ task.spawn(function()
 			elapsedWatchdog = 0
 			local cur = Unlocker.readCap()
 			if cur == nil then
-				elapsedNoRead += 3.0
-				if elapsedNoRead >= 15.0 then
-					elapsedNoRead = 0
-					Unlocker.apply()
-				end
+				Unlocker.apply()
 			else
-				elapsedNoRead = 0
-				local sched = Unlocker.scheduledCap()
-				local expected = (sched == 0) and (State.workingUncapped or 0) or sched
-				if math.abs(cur - expected) > 1.5 then Unlocker.apply() end
+				local eff = Unlocker.effectiveTarget()
+				local expected = (eff == 0) and (State.workingUncapped or 0) or eff
+				if cur ~= expected then Unlocker.apply() end
 			end
 		end
 
