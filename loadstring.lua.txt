@@ -65,8 +65,11 @@ do
 					elseif n == "writefile" then return writefile
 					elseif n == "readfile" then return readfile
 					elseif n == "isfile" then return isfile
+					elseif n == "delfile" then return delfile
 					elseif n == "request" then return request
 					elseif n == "http_request" then return http_request
+					elseif n == "queue_on_teleport" then return queue_on_teleport
+					elseif n == "queueonteleport" then return queueonteleport
 					end
 					return nil
 				end)
@@ -87,8 +90,15 @@ do
 	Env.writefile = pickFn("writefile")
 	Env.readfile = pickFn("readfile")
 	Env.isfile = pickFn("isfile")
+	Env.delfile = pickFn("delfile")
 	Env.protectGui = (type(syn) == "table" and type(syn.protect_gui) == "function") and syn.protect_gui or nil
 	Env.canFile = Env.writefile ~= nil and Env.readfile ~= nil and Env.isfile ~= nil
+	Env.memRoot = g
+
+	Env.queueOnTeleport = pickFn("queue_on_teleport", "queueonteleport")
+		or (type(syn) == "table" and type(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
+		or (type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" and fluxus.queue_on_teleport)
+		or nil
 
 	Env.httpRequest = pickFn("request", "http_request")
 		or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
@@ -254,6 +264,28 @@ local L = {
 		toastNetOff = "Сетевая оптимизация выключена",
 		toastFrm = "Качество FRM: %s",
 		toastBenchDone = "Замер %s завершён: %.1f FPS",
+		showHints = "Подсказки функций (?)",
+		showHintsDesc = "Показывает кнопку ? рядом с каждой настройкой",
+		memTitle = "ПАМЯТЬ И ПРОФИЛИ",
+		memStatusFile = "Память: файл активен · Телепорт: %s",
+		memStatusRam = "Память: только сессия (нет writefile) · Телепорт: %s",
+		autoSave = "Автосохранение памяти",
+		autoSaveDesc = "Запоминает все настройки, вкладку, HUD и замер A",
+		autoExecHop = "Автозапуск при переходе на сервер",
+		autoExecHopDesc = "Перезапускает скрипт после «Прыгнуть в лучший» (queue_on_teleport)",
+		slotLabel = "Профиль %d",
+		slotEmpty = "пусто",
+		slotSave = "Сохр.",
+		slotLoad = "Загр.",
+		saveNowBtn = "Сохранить память",
+		resetMemBtn = "Сбросить память",
+		resetMemConfirm = "Нажми ещё раз для сброса",
+		hintClose = "Понятно",
+		toastSaved = "Настройки сохранены в память",
+		toastReset = "Память сброшена к заводским",
+		toastSlotSaved = "Профиль %d сохранён",
+		toastSlotLoaded = "Профиль %d загружен",
+		toastSlotEmpty = "Профиль %d пуст",
 		yes = "Да",
 		no = "Нет",
 	},
@@ -394,17 +426,338 @@ local L = {
 		toastNetOff = "Network optimization disabled",
 		toastFrm = "FRM Quality: %s",
 		toastBenchDone = "Run %s done: %.1f FPS",
+		showHints = "Function Hints (?)",
+		showHintsDesc = "Shows a ? button next to each setting",
+		memTitle = "MEMORY & PROFILES",
+		memStatusFile = "Memory: file active · Teleport hook: %s",
+		memStatusRam = "Memory: session only (no writefile) · Teleport: %s",
+		autoSave = "Auto-Save Memory",
+		autoSaveDesc = "Remembers all settings, tab, HUD state & Run A",
+		autoExecHop = "Auto-Launch After Server Hop",
+		autoExecHopDesc = "Re-runs script after Hop/Rejoin (queue_on_teleport)",
+		slotLabel = "Profile %d",
+		slotEmpty = "empty",
+		slotSave = "Save",
+		slotLoad = "Load",
+		saveNowBtn = "Save Memory Now",
+		resetMemBtn = "Reset Memory",
+		resetMemConfirm = "Tap again to reset memory",
+		hintClose = "Got it",
+		toastSaved = "Settings saved to memory",
+		toastReset = "Memory reset to defaults",
+		toastSlotSaved = "Profile %d saved",
+		toastSlotLoaded = "Profile %d loaded",
+		toastSlotEmpty = "Profile %d is empty",
 		yes = "Yes",
 		no = "No",
 	},
 }
 
 -- ============================================================================
--- Конфигурация и сохранение
+-- Подробные и честные подсказки для каждой функции (RU / EN)
+-- ============================================================================
+local HINTS = {
+	ru = {
+		masterUnlock = {
+			title = "Разблокировка FPS",
+			body = "Снимает встроенное ограничение 60 FPS через setfpscap и FFlags (TaskSchedulerTargetFps). Работает, если твой экран поддерживает 90/120/144 Гц и не ограничен энергосбережением Android.\n\nВлияние: главный источник роста FPS и снижения задержки кадра.",
+		},
+		targetTitle = {
+			title = "Целевой лимит FPS",
+			body = "Задаёт верхний предел кадров. На 120 Гц телефоне лучше ставить 120, а не MAX: экран всё равно покажет 120 кадров, но процессор не будет тратить лишнюю энергию и меньше нагреется.\n\n30 / 45 — для экономии батареи. 90 / 120 / 144 — под частоту дисплея. MAX — без лимита.",
+		},
+		benchTitle = {
+			title = "A/B Бенчмарк (10 секунд)",
+			body = "Замеряет реальные средний/мин/макс FPS, 1% Low, стабильность времени кадра (±мс), количество микрофризов (>25 мс), средний Ping и пиковое ОЗУ.\n\nКак пользоваться: встань в одну точку → «Замер A (До)» → поменяй настройки → «Замер B (После)». Замер A запоминается в памяти!",
+		},
+		autoReapply = {
+			title = "Авто-удержание лимита",
+			body = "На телефонах при сворачивании Roblox, уведомлениях или смене качества графики исполнитель иногда сбрасывает лимит обратно на 60 FPS. Функция возвращает твой лимит при возврате в игру и проверяет его раз в 3 секунды.",
+		},
+		adaptiveBoost = {
+			title = "Адаптивный авто-буст",
+			body = "Следит за средним FPS. Если кадры держатся ниже 72% от цели дольше 5 секунд подряд, автоматически повышает пресет графики (Выкл → Баланс → Ультра → Макс FPS), чтобы убрать просадки.",
+		},
+		afkMode = {
+			title = "AFK режим (выкл. 3D рендер)",
+			body = "Полностью отключает отрисовку 3D-мира через RunService:Set3dRenderingEnabled(false) и выводит чёрный OLED-экран. Игра продолжает работать, а нагрев и расход батареи падают почти до нуля. Возврат в 1 касание.",
+		},
+		serverFinderTitle = {
+			title = "Поиск ближайшего сервера",
+			body = "Единственный честный способ реально снизить сетевой Ping в Roblox — зайти на сервер в более близком регионе с высоким FPS сервера.\n\nВыбери «Мин. игроков» (например 12+) и нажми «Найти лучший сервер» или «Прыгнуть в лучший». Запрос идёт только по кнопке, без фоновой нагрузки.",
+		},
+		netMaster = {
+			title = "Клиентская оптимизация задержки",
+			body = "Общий выключатель локальных сетевых оптимизаций. Не меняет маршрут провайдера и не подменяет Ping, но уменьшает задержку обработки пакетов на самом телефоне и убирает фоновые HTTP-запросы телеметрии.",
+		},
+		netPacketDrain = {
+			title = "Снятие очереди входящих пакетов",
+			body = "Увеличивает лимит пакетов, которые клиент разбирает за один кадр (DFIntMaxProcessPacketsSteps*), и снижает задержку отправки клиентского пакета (DFIntClientPacketMaxDelayMs=1). Делает отклик в динамичных сценах стабильнее.",
+		},
+		netAntiTelem = {
+			title = "Отключить телеметрию Roblox",
+			body = "Отключает 7 фоновых флагов аналитики/телеметрии Roblox (DFFlagDebugDisableTelemetry*). Убирает лишние фоновые HTTP-запросы, которые могут вызывать мелкие скачки пинга и расходовать CPU.",
+		},
+		netZeroLag = {
+			title = "Нулевая искусственная задержка",
+			body = "Удерживает settings().Network.IncomingReplicationLag = 0, гарантируя, что движок не добавляет искусственную задержку при приёме обновлений от сервера.",
+		},
+		presetsTitle = {
+			title = "Пресеты оптимизации графики",
+			body = "• Выкл — оригинальная графика игры.\n• Баланс — убирает тени, пост-эффекты, 3D-траву и волны, сохраняя красивую картинку.\n• Ультра — дополнительно убирает частицы, упрощает материалы и скрывает 3D-аксессуары других игроков.\n• Макс FPS — отключает всё тяжёлое (декали, текстуры, динамический свет) для слабых телефонов.",
+		},
+		frmTitle = {
+			title = "Дальность и качество рендера (FRM)",
+			body = "Управляет внутренним уровнем качества движка Roblox (DFIntDebugFRMQualityLevelOverride). L1 — минимальная дальность прорисовки и максимальный FPS на телефоне; L2–L5 — больше дальность; Авто — стандартное управление игры.",
+		},
+		noShadows = {
+			title = "Отключить тени (+ FFlag)",
+			body = "Выключает GlobalShadows, CastShadow на деталях и ставит FIntRenderShadowIntensity=0. Один из самых сильных способов поднять FPS и снизить нагрев мобильного GPU. 100% обратимо.",
+		},
+		noPostFx = {
+			title = "Убрать пост-эффекты (+ FFlag)",
+			body = "Отключает Bloom, Blur, SunRays, DepthOfField, Clouds, Atmosphere и весь проход PostFX (FFlagDisablePostFx=True). Уменьшает время кадра и задержку вывода на экран.",
+		},
+		lowLighting = {
+			title = "Упростить освещение (Voxel)",
+			body = "Переводит освещение на лёгкий рендер Voxel (через sethiddenproperty) и обнуляет отражения среды (EnvironmentDiffuse/Specular). Сильно ускоряет GPU в играх с Future/ShadowMap.",
+		},
+		noGrassWater = {
+			title = "Убрать 3D траву, ветер и волны",
+			body = "Отключает 3D-траву Terrain.Decoration, шейдер ветра (FFlagGlobalWindRendering=False) и анимацию волн воды. Даёт большой прирост на открытых картах с природой.",
+		},
+		noParticles = {
+			title = "Убрать частицы и трейлы",
+			body = "Выключает ParticleEmitter, Trail, Beam, Fire, Smoke и Sparkles. Убирает резкие просадки FPS во время взрывов, перестрелок и спецэффектов.",
+		},
+		simpleMaterials = {
+			title = "Простые материалы",
+			body = "Заменяет сложные материалы деталей на SmoothPlastic и обнуляет Reflectance. Снижает нагрузку на шейдеры GPU, особенно в детализированных картах. Полностью обратимо.",
+		},
+		noTextures = {
+			title = "Убрать декали + мин. текстуры",
+			body = "Скрывает Decal и Texture и снижает уровень мипмапов движка (DFIntTextureQualityOverride=0). Сильно экономит видеопамять и ОЗУ телефона (полезно при >1200 МБ ОЗУ).",
+		},
+		hideAccessories = {
+			title = "Скрыть аксессуары других игроков",
+			body = "Скрывает тяжёлые 3D-аксессуары и многослойную одежду других игроков через LocalTransparencyModifier=1 (не удаляет и не ломает модели). Помогает на серверах с 15+ игроками.",
+		},
+		noDynamicLights = {
+			title = "Убрать динамический свет",
+			body = "Выключает PointLight, SpotLight и SurfaceLight на карте. Ускоряет рендер на тёмных картах с десятками ламп/фонарей (выключай осторожно, если на карте слишком темно).",
+		},
+		lowQuality = {
+			title = "Мин. качество рендера",
+			body = "Устанавливает settings().Rendering.QualityLevel = Level01 (если разрешено исполнителем), снижая геометрическую сложность и дальность отрисовки.",
+		},
+		watchNew = {
+			title = "Авто-оптимизация новых объектов",
+			body = "Лениво отслеживает новые объекты на карте (выстрелы, эффекты, чанки карты) и оптимизирует их пачками до 1.8 мс за кадр. Если ничего не спавнится, обработчик отключается и тратит 0% CPU.",
+		},
+		showHud = {
+			title = "Плавающая HUD-капсула",
+			body = "Компактный счётчик FPS поверх игры. Короткое нажатие открывает/сворачивает меню, удержание и перетаскивание перемещает капсулу. Позиция запоминается автоматически.",
+		},
+		hudExtra = {
+			title = "Подробный HUD (ms + пинг)",
+			body = "Показывает рядом с FPS время кадра (мс) и сетевой пинг (мс) с отдельной цветовой индикацией.",
+		},
+		showGraph = {
+			title = "Живые графики в меню",
+			body = "Включает графики стабильности FPS и Ping в реальном времени. Обновляются только когда открыта соответствующая вкладка.",
+		},
+		uiAnim = {
+			title = "Плавные анимации меню",
+			body = "Плавные переходы переключателей и кнопок. Выключи, чтобы элементы меню реагировали мгновенно без анимации.",
+		},
+		showHints = {
+			title = "Подсказки функций (?)",
+			body = "Показывает или скрывает кнопки «?» рядом с настройками. Удобно выключить, когда уже запомнил все функции.",
+		},
+		memTitle = {
+			title = "Память и профили",
+			body = "Сохраняет все твои настройки, выбранный пресет, минимум игроков, вкладку, позицию HUD и базовый замер A в файл на устройстве (или в память сессии, если writefile недоступен).\n\n3 слота профилей позволяют быстро переключаться между своими сборками (например: PvP 120 FPS / Батарея 60 FPS / Макс FPS).",
+		},
+		autoSave = {
+			title = "Автосохранение памяти",
+			body = "Автоматически сохраняет любые изменения через 0.45 сек (с защитой от лишних записей на диск), чтобы при следующем запуске всё восстановилось само.",
+		},
+		autoExecHop = {
+			title = "Автозапуск при переходе на сервер",
+			body = "Перед телепортом («Прыгнуть в лучший» или «Перезайти») автоматически ставит скрипт в очередь запуска через queue_on_teleport — на новом сервере он откроется сам с твоими сохранёнными настройками.",
+		},
+		togglesTitle = {
+			title = "Точечная графика",
+			body = "Позволяет включать и отключать каждую графическую оптимизацию отдельно, не привязываясь к готовым пресетам. Нажми «?» рядом с любым пунктом ниже, чтобы узнать его эффект.",
+		},
+		hudTitle = {
+			title = "HUD и интерфейс",
+			body = "Настройки плавающего счётчика FPS поверх экрана, графиков, анимаций и подсказок «?». Все параметры автоматически запоминаются.",
+		},
+		hudScale = {
+			title = "Размер плавающего HUD",
+			body = "Меняет масштаб компактной HUD-капсулы от 85% до 130%, чтобы было удобно читать на маленьком или большом экране телефона.",
+		},
+		diagTitle = {
+			title = "Диагностика API исполнителя",
+			body = "Показывает честно, какие функции реально поддерживает твой мобильный исполнитель: setfpscap, setfflag, sethiddenproperty, HTTP, сохранение файла и queue_on_teleport. Загрузка CPU% ОС недоступна из Luau.",
+		},
+	},
+	en = {
+		masterUnlock = {
+			title = "FPS Unlocker",
+			body = "Removes Roblox's built-in 60 FPS cap using setfpscap and FFlags (TaskSchedulerTargetFps). Works when your display supports 90/120/144Hz and Android power saver isn't capping refresh rate.\n\nImpact: primary way to unlock higher FPS and lower frame time.",
+		},
+		targetTitle = {
+			title = "Target FPS Cap",
+			body = "Sets maximum frame rate. On a 120Hz phone, capping at 120 instead of MAX gives the same smoothness while generating less heat and throttling during long sessions.\n\n30/45 = battery saver. 90/120/144 = match screen Hz. MAX = uncapped.",
+		},
+		benchTitle = {
+			title = "A/B Benchmark (10 seconds)",
+			body = "Measures real Avg/Min/Max FPS, 1% Low, Frame Time stability (±ms), micro-stutters (>25ms), avg Ping, and peak RAM.\n\nHow to use: stand in one spot → Run A (Before) → change settings → Run B (After). Run A is saved in memory!",
+		},
+		autoReapply = {
+			title = "Auto Re-Apply Cap",
+			body = "On mobile, switching apps or changing Roblox settings can reset FPS cap back to 60. This re-applies your target on WindowFocused and checks every 3 seconds.",
+		},
+		adaptiveBoost = {
+			title = "Adaptive Auto-Boost",
+			body = "Watches your average FPS. If FPS stays below 72% of target for 5 continuous seconds, it automatically steps up the graphics preset (Off → Balanced → Ultra → Potato).",
+		},
+		afkMode = {
+			title = "AFK Mode (Disable 3D Render)",
+			body = "Turns off 3D rendering via RunService:Set3dRenderingEnabled(false) and displays a black OLED screen. Game stays connected while phone heat and battery drain drop near zero. Tap anywhere to resume.",
+		},
+		serverFinderTitle = {
+			title = "Lowest-Ping Server Finder",
+			body = "The only genuine way to lower real Roblox Ping is joining a closer server with healthy server FPS.\n\nSet Min Players (e.g. 12+) and tap Scan Best Servers or Hop to Best. Requests run on-demand only — zero background HTTP spam.",
+		},
+		netMaster = {
+			title = "Client Latency Optimization",
+			body = "Master toggle for client-side latency tweaks. Does not change ISP routing or fake Ping, but reduces local packet queueing delay and stops background telemetry HTTP bursts.",
+		},
+		netPacketDrain = {
+			title = "Drain Incoming Packet Queue",
+			body = "Raises per-frame packet processing limits (DFIntMaxProcessPacketsSteps*) and lowers outgoing packet coalescing delay (DFIntClientPacketMaxDelayMs=1).",
+		},
+		netAntiTelem = {
+			title = "Disable Roblox Telemetry",
+			body = "Disables 7 Roblox background telemetry FFlags (DFFlagDebugDisableTelemetry*) to stop periodic background HTTP uploads and save CPU.",
+		},
+		netZeroLag = {
+			title = "Zero Artificial Replication Lag",
+			body = "Keeps settings().Network.IncomingReplicationLag = 0 so no artificial delay is added to incoming replication.",
+		},
+		presetsTitle = {
+			title = "Graphics Presets",
+			body = "• Off — restores original game visuals.\n• Balanced — disables shadows, post-FX, 3D grass & water waves while keeping clean visuals.\n• Ultra — also disables particles, simplifies materials & hides other players' 3D accessories.\n• Potato — maximum FPS & lowest RAM for weak phones.",
+		},
+		frmTitle = {
+			title = "Render Distance & Quality (FRM)",
+			body = "Controls Roblox's internal FRM quality override (DFIntDebugFRMQualityLevelOverride). L1 = shortest draw distance & max mobile FPS; L2–L5 = higher detail; Auto = game default.",
+		},
+		noShadows = {
+			title = "Disable Shadows (+ FFlag)",
+			body = "Disables GlobalShadows, part CastShadow, and sets FIntRenderShadowIntensity=0. One of the biggest mobile GPU and thermal wins. 100% reversible.",
+		},
+		noPostFx = {
+			title = "Disable Post-FX (+ FFlag)",
+			body = "Disables Bloom, Blur, SunRays, DepthOfField, Clouds, Atmosphere, and skips the engine PostFX pass (FFlagDisablePostFx=True). Cuts frame time & render latency.",
+		},
+		lowLighting = {
+			title = "Voxel Lighting",
+			body = "Switches Lighting.Technology to fast Voxel (via sethiddenproperty) and zeroes environment diffuse/specular reflections. Big GPU win in Future/ShadowMap games.",
+		},
+		noGrassWater = {
+			title = "Disable 3D Grass, Wind & Waves",
+			body = "Disables Terrain.Decoration 3D grass, GlobalWind vertex shader, and water wave animation. Huge FPS boost on outdoor maps.",
+		},
+		noParticles = {
+			title = "Disable Particles & Trails",
+			body = "Disables ParticleEmitter, Trail, Beam, Fire, Smoke, and Sparkles. Prevents FPS drops during explosions and heavy VFX.",
+		},
+		simpleMaterials = {
+			title = "Simple Materials",
+			body = "Sets parts to SmoothPlastic with 0 reflectance to reduce mobile fragment shader load. Completely reversible.",
+		},
+		noTextures = {
+			title = "Hide Decals + Low Textures",
+			body = "Hides Decal/Texture instances and drops engine texture mipmap quality (DFIntTextureQualityOverride=0). Saves significant RAM & VRAM.",
+		},
+		hideAccessories = {
+			title = "Hide Other Players' Accessories",
+			body = "Hides heavy 3D accessories on other characters via LocalTransparencyModifier=1 without deleting or breaking rigs. Great on crowded 15+ player servers.",
+		},
+		noDynamicLights = {
+			title = "Disable Dynamic Lights",
+			body = "Disables PointLight, SpotLight, and SurfaceLight in Workspace. Helps on maps with many dynamic lights (leave off if map becomes too dark).",
+		},
+		lowQuality = {
+			title = "Min Render Quality",
+			body = "Sets settings().Rendering.QualityLevel = Level01 (when supported) to lower geometry and rendering cost.",
+		},
+		watchNew = {
+			title = "Auto-Optimize New Objects",
+			body = "Lazily watches newly spawned parts/effects and processes them in small 1.8ms batches. Disconnects itself automatically when nothing is queued (0% idle CPU).",
+		},
+		showHud = {
+			title = "Floating HUD Pill",
+			body = "Compact FPS overlay on top of the game. Short tap toggles menu; drag to move anywhere. Position is remembered automatically.",
+		},
+		hudExtra = {
+			title = "Detailed HUD (ms + ping)",
+			body = "Shows frame time (ms) and color-coded network ping alongside FPS on the floating pill.",
+		},
+		showGraph = {
+			title = "Live Graphs in Menu",
+			body = "Shows real-time FPS and Ping sparklines inside the menu. Only updates when that tab is visible.",
+		},
+		uiAnim = {
+			title = "Smooth UI Animations",
+			body = "Smooth button & toggle transitions. Turn off for instant zero-animation UI updates.",
+		},
+		showHints = {
+			title = "Function Hints (?)",
+			body = "Shows or hides the '?' info buttons next to every setting.",
+		},
+		memTitle = {
+			title = "Memory & Profiles",
+			body = "Remembers all your settings, min players filter, last tab, HUD position, menu state, and Benchmark Run A in a persistent file (or session memory if writefile is unavailable).\n\nUse the 3 profile slots to quickly save & switch between your favorite setups.",
+		},
+		autoSave = {
+			title = "Auto-Save Memory",
+			body = "Automatically saves changes after 0.45s (debounced to avoid disk stutters) so everything restores automatically next launch.",
+		},
+		autoExecHop = {
+			title = "Auto-Launch After Server Hop",
+			body = "Automatically queues this script via queue_on_teleport before hopping or rejoining so it reloads automatically with your saved settings on the new server.",
+		},
+		togglesTitle = {
+			title = "Fine-Grained Graphics",
+			body = "Lets you toggle each graphics optimization individually without being locked to presets. Tap '?' next to any switch below for details.",
+		},
+		hudTitle = {
+			title = "HUD & Interface",
+			body = "Controls the floating FPS pill overlay, live graphs, UI animations, and '?' hint buttons. All choices are saved automatically.",
+		},
+		hudScale = {
+			title = "Floating HUD Scale",
+			body = "Resizes the floating HUD pill between 85% and 130% for comfortable reading on any mobile screen size.",
+		},
+		diagTitle = {
+			title = "Executor API Diagnostics",
+			body = "Honestly reports which APIs your mobile executor actually supports: setfpscap, setfflag, sethiddenproperty, HTTP, file storage, and queue_on_teleport. OS CPU% is unavailable from Luau.",
+		},
+	},
+}
+
+-- ============================================================================
+-- Конфигурация и полная память (файл + резервная память сессии + 3 профиля)
 -- ============================================================================
 local CONFIG_FILE = "unicrase_fps_mobile_v21.json"
+local SCRIPT_URL = "https://raw.githubusercontent.com/Unicrase/Unicrasen/arena/ab5d9b6a-unicrasen/loadstring.lua.txt"
 
-local CFG = {
+local DEFAULT_CFG = {
 	Enabled = true,
 	TargetFps = 120,
 	AutoReapply = true,
@@ -434,10 +787,32 @@ local CFG = {
 	HudExtra = true,
 	ShowGraph = true,
 	Animations = true,
+	ShowHints = true,
 	HudScale = 1.0,
 	HudPosX = 0.03,
 	HudPosY = 0.10,
 	Lang = "ru",
+
+	AutoSave = true,
+	AutoExecOnHop = true,
+	LastTab = "fps",
+	MenuOpen = true,
+}
+
+local PROFILE_KEYS = {
+	"Enabled", "TargetFps", "AutoReapply", "AdaptiveBoost", "Preset",
+	"NetEnabled", "NetPacketDrain", "NetAntiTelemetry", "NetZeroReplicationLag", "ServerMinPlayers",
+	"FrmLevel", "NoShadows", "NoPostFx", "LowLighting", "NoGrassWater",
+	"NoParticles", "SimpleMaterials", "NoTextures", "HideAccessories",
+	"NoDynamicLights", "LowRenderQuality", "WatchNewObjects",
+}
+
+local CFG = {}
+for k, v in pairs(DEFAULT_CFG) do CFG[k] = v end
+
+local MemData = {
+	profiles = {},
+	benchA = nil,
 }
 
 local function tr(key)
@@ -445,36 +820,115 @@ local function tr(key)
 	return tbl[key] or L.ru[key] or key
 end
 
-local function loadConfig()
-	if not Env.canFile then return end
-	local okEx, exists = pcall(Env.isfile, CONFIG_FILE)
-	if not okEx or not exists then return end
-	local okRd, raw = pcall(Env.readfile, CONFIG_FILE)
-	if not okRd or type(raw) ~= "string" or #raw == 0 then return end
-	local okDec, data = pcall(HttpService.JSONDecode, HttpService, raw)
-	if not okDec or type(data) ~= "table" then return end
-	for k, v in pairs(data) do
-		if CFG[k] ~= nil and type(CFG[k]) == type(v) then
+local function getHint(key)
+	local tbl = HINTS[CFG.Lang] or HINTS.ru
+	return tbl[key] or HINTS.ru[key]
+end
+
+local function applyLoadedData(data)
+	if type(data) ~= "table" then return end
+	local srcCfg = type(data.cfg) == "table" and data.cfg or data
+	for k, def in pairs(DEFAULT_CFG) do
+		local v = srcCfg[k]
+		if v ~= nil and type(v) == type(def) then
 			CFG[k] = v
 		end
 	end
 	if CFG.Lang ~= "ru" and CFG.Lang ~= "en" then CFG.Lang = "ru" end
+	if CFG.LastTab ~= "fps" and CFG.LastTab ~= "net" and CFG.LastTab ~= "boost" and CFG.LastTab ~= "hud" then
+		CFG.LastTab = "fps"
+	end
+	if type(data.profiles) == "table" then
+		MemData.profiles = data.profiles
+	end
+	if type(data.benchA) == "table" and type(data.benchA.avgFps) == "number" then
+		MemData.benchA = data.benchA
+	end
+end
+
+local function loadConfig()
+	-- 1. Приоритет: постоянный файл на устройстве
+	if Env.canFile then
+		local okEx, exists = pcall(Env.isfile, CONFIG_FILE)
+		if okEx and exists then
+			local okRd, raw = pcall(Env.readfile, CONFIG_FILE)
+			if okRd and type(raw) == "string" and #raw > 0 then
+				local okDec, data = pcall(HttpService.JSONDecode, HttpService, raw)
+				if okDec and type(data) == "table" then
+					applyLoadedData(data)
+					return
+				end
+			end
+		end
+	end
+	-- 2. Резерв: память текущей сессии (getgenv/_G)
+	if type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_Mem) == "table" then
+		applyLoadedData(Env.memRoot.UnicraseFPS_Mem)
+	end
 end
 
 local saveScheduled = false
-local function saveConfigNow()
+local function saveConfigNow(force)
 	saveScheduled = false
+	if not force and not CFG.AutoSave then return end
+	local payload = {
+		cfg = CFG,
+		profiles = MemData.profiles,
+		benchA = MemData.benchA,
+	}
+	if type(Env.memRoot) == "table" then
+		pcall(function() Env.memRoot.UnicraseFPS_Mem = payload end)
+	end
 	if not Env.canFile then return end
-	local okEnc, raw = pcall(HttpService.JSONEncode, HttpService, CFG)
+	local okEnc, raw = pcall(HttpService.JSONEncode, HttpService, payload)
 	if okEnc and type(raw) == "string" then
 		pcall(Env.writefile, CONFIG_FILE, raw)
 	end
 end
 
 local function saveConfig()
-	if not Env.canFile or saveScheduled then return end
+	if not CFG.AutoSave or saveScheduled then return end
 	saveScheduled = true
-	task.delay(0.45, saveConfigNow)
+	task.delay(0.45, function() saveConfigNow(false) end)
+end
+
+local function saveProfileSlot(slot)
+	local snap = {}
+	for i = 1, #PROFILE_KEYS do
+		local k = PROFILE_KEYS[i]
+		snap[k] = CFG[k]
+	end
+	MemData.profiles[tostring(slot)] = snap
+	saveConfigNow(true)
+end
+
+local function loadProfileSlot(slot)
+	local snap = MemData.profiles[tostring(slot)]
+	if type(snap) ~= "table" then return false end
+	for i = 1, #PROFILE_KEYS do
+		local k = PROFILE_KEYS[i]
+		local v = snap[k]
+		if v ~= nil and type(v) == type(DEFAULT_CFG[k]) then
+			CFG[k] = v
+		end
+	end
+	saveConfigNow(false)
+	return true
+end
+
+local function resetMemory()
+	for k, v in pairs(DEFAULT_CFG) do CFG[k] = v end
+	table.clear(MemData.profiles)
+	MemData.benchA = nil
+	if type(Env.memRoot) == "table" then
+		pcall(function() Env.memRoot.UnicraseFPS_Mem = nil end)
+	end
+	if Env.delfile and Env.isfile then
+		local okEx, ex = pcall(Env.isfile, CONFIG_FILE)
+		if okEx and ex then pcall(Env.delfile, CONFIG_FILE) end
+	elseif Env.canFile then
+		saveConfigNow(true)
+	end
 end
 
 loadConfig()
@@ -484,8 +938,8 @@ loadConfig()
 -- ============================================================================
 local State = {
 	alive = true,
-	menuOpen = true,
-	activeTab = "fps",
+	menuOpen = CFG.MenuOpen,
+	activeTab = CFG.LastTab,
 	afk3dOff = false,
 	workingUncapped = nil,
 	activeMethod = "none",
@@ -803,12 +1257,21 @@ function NetOpt.scanBestServers(onDone)
 	end)
 end
 
+local function prepareTeleportMemory()
+	saveConfigNow(false)
+	if CFG.AutoExecOnHop and Env.queueOnTeleport then
+		pcall(Env.queueOnTeleport, 'loadstring(game:HttpGet("' .. SCRIPT_URL .. '"))()')
+	end
+end
+
 function NetOpt.joinServer(jobId)
 	if not jobId then return end
+	prepareTeleportMemory()
 	pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, jobId, LocalPlayer)
 end
 
 function NetOpt.rejoin()
+	prepareTeleportMemory()
 	if #Players:GetPlayers() <= 1 then
 		pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
 	else
@@ -1418,7 +1881,7 @@ local Bench = {
 	pingSum = 0,
 	pingCount = 0,
 	maxRam = 0,
-	runA = nil,
+	runA = MemData.benchA,
 	runB = nil,
 	onUpdate = nil,
 }
@@ -1525,7 +1988,13 @@ local function finishBench()
 		avgPing = Bench.pingCount > 0 and (Bench.pingSum / Bench.pingCount) or 0,
 		maxRam = Bench.maxRam,
 	}
-	if Bench.slot == "A" then Bench.runA = res else Bench.runB = res end
+	if Bench.slot == "A" then
+		Bench.runA = res
+		MemData.benchA = res
+		saveConfig()
+	else
+		Bench.runB = res
+	end
 	if Bench.onUpdate then Bench.onUpdate(res) end
 end
 
@@ -1734,11 +2203,45 @@ local UI = {
 	presetBtns = {},
 	frmBtns = {},
 	scaleBtns = {},
+	hintBtns = {},
+	slotDescLbls = {},
 	pages = {},
 	tabBtns = {},
 	unloadArmed = false,
+	resetArmed = false,
 	toastSeq = 0,
+	activeHintKey = nil,
 }
+
+local showHint -- forward declaration
+
+local function setHintsVisible(vis)
+	for i = 1, #UI.hintBtns do
+		UI.hintBtns[i].Visible = vis
+	end
+end
+
+local function makeHintBtn(parent, hintKey, sizePx, pos, zIdx)
+	local b = mk("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = pos,
+		Size = UDim2.new(0, sizePx, 0, sizePx),
+		BackgroundColor3 = C.CardAlt,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Accent,
+		Text = "?",
+		Visible = CFG.ShowHints,
+		ZIndex = zIdx,
+	}, parent)
+	addCorner(b, math.floor(sizePx * 0.5))
+	addStroke(b, C.AccentDim, 1, 0.35)
+	UI.hintBtns[#UI.hintBtns + 1] = b
+	bind(b.Activated, function()
+		if showHint then showHint(hintKey) end
+	end)
+	return b
+end
 
 local function bindText(lbl, key)
 	UI.textBindings[#UI.textBindings + 1] = {lbl = lbl, key = key}
@@ -1750,6 +2253,26 @@ local function refreshAllControls()
 end
 
 local function addSectionHeader(parent, key, order)
+	if HINTS.ru[key] then
+		local wrap = mk("Frame", {
+			Size = UDim2.new(1, 0, 0, 22),
+			BackgroundTransparency = 1,
+			LayoutOrder = order,
+			ZIndex = 22,
+		}, parent)
+		local lbl = mk("TextLabel", {
+			Size = UDim2.new(1, -28, 1, 0),
+			BackgroundTransparency = 1,
+			Font = FONT_BOLD,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.Mut,
+			ZIndex = 22,
+		}, wrap)
+		bindText(lbl, key)
+		makeHintBtn(wrap, key, 20, UDim2.new(1, 0, 0.5, 0), 24)
+		return lbl
+	end
 	local lbl = mk("TextLabel", {
 		Size = UDim2.new(1, 0, 0, 18),
 		BackgroundTransparency = 1,
@@ -1765,6 +2288,9 @@ local function addSectionHeader(parent, key, order)
 end
 
 local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
+	local hasHint = HINTS.ru[titleKey] ~= nil
+	local textPadRight = hasHint and 98 or 72
+
 	local row = mk("TextButton", {
 		AutoButtonColor = false,
 		Text = "",
@@ -1778,7 +2304,7 @@ local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
 
 	local tLbl = mk("TextLabel", {
 		Position = UDim2.new(0, 12, 0, 7),
-		Size = UDim2.new(1, -72, 0, 19),
+		Size = UDim2.new(1, -textPadRight, 0, 19),
 		BackgroundTransparency = 1,
 		Font = FONT_BOLD,
 		TextSize = 13,
@@ -1790,7 +2316,7 @@ local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
 
 	local dLbl = mk("TextLabel", {
 		Position = UDim2.new(0, 12, 0, 27),
-		Size = UDim2.new(1, -72, 0, 24),
+		Size = UDim2.new(1, -textPadRight, 0, 24),
 		BackgroundTransparency = 1,
 		Font = FONT_REG,
 		TextSize = 11,
@@ -1801,6 +2327,10 @@ local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
 		ZIndex = 23,
 	}, row)
 	bindText(dLbl, descKey)
+
+	if hasHint then
+		makeHintBtn(row, titleKey, 24, UDim2.new(1, -62, 0.5, 0), 25)
+	end
 
 	local track = mk("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -1927,6 +2457,93 @@ do
 		Text = "",
 		ZIndex = 61,
 	}, UI.toastFrame)
+end
+
+-- Модальная карточка-подсказка для мобильного экрана (закрывается тапом вне карточки или кнопкой)
+do
+	UI.hintOverlay = mk("TextButton", {
+		Name = "HintOverlay",
+		AutoButtonColor = false,
+		Text = "",
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.45,
+		Visible = false,
+		ZIndex = 75,
+	}, UI.gui)
+
+	local hintCard = mk("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.86, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.Card,
+		Active = true,
+		ZIndex = 76,
+	}, UI.hintOverlay)
+	mk("UISizeConstraint", {MaxSize = Vector2.new(360, 420)}, hintCard)
+	addCorner(hintCard, 14)
+	addStroke(hintCard, C.Accent, 1.2, 0.25)
+	mk("UIPadding", {
+		PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 14),
+		PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14),
+	}, hintCard)
+	mk("UIListLayout", {Padding = UDim.new(0, 9), SortOrder = Enum.SortOrder.LayoutOrder}, hintCard)
+
+	UI.hintTitleLbl = mk("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Accent,
+		LayoutOrder = 1,
+		ZIndex = 77,
+	}, hintCard)
+
+	UI.hintBodyLbl = mk("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = FONT_REG,
+		TextSize = 12,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Text,
+		LayoutOrder = 2,
+		ZIndex = 77,
+	}, hintCard)
+
+	local hintCloseBtn = mk("TextButton", {
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = C.Accent,
+		Font = FONT_BOLD,
+		TextSize = 12,
+		TextColor3 = C.DarkText,
+		LayoutOrder = 3,
+		ZIndex = 77,
+	}, hintCard)
+	addCorner(hintCloseBtn, 9)
+	bindText(hintCloseBtn, "hintClose")
+
+	local function closeHint()
+		UI.activeHintKey = nil
+		UI.hintOverlay.Visible = false
+	end
+
+	showHint = function(key)
+		local h = getHint(key)
+		if not h then return end
+		UI.activeHintKey = key
+		UI.hintTitleLbl.Text = h.title
+		UI.hintBodyLbl.Text = h.body
+		UI.hintOverlay.Visible = true
+	end
+
+	bind(UI.hintOverlay.Activated, closeHint)
+	bind(hintCloseBtn.Activated, closeHint)
 end
 
 local setMenuOpen
@@ -2189,8 +2806,11 @@ local function makePage(id)
 	return sc
 end
 
-local function selectTab(id)
+local function selectTab(id, silent)
+	if not UI.pages[id] then id = "fps" end
 	State.activeTab = id
+	CFG.LastTab = id
+	if not silent then saveConfig() end
 	for tid, pg in pairs(UI.pages) do pg.Visible = (tid == id) end
 	for tid, btn in pairs(UI.tabBtns) do
 		local active = (tid == id)
@@ -2394,7 +3014,7 @@ do
 	end
 end
 
-local updateApiBanner, updateNetBanner, paintCapButtons, paintMinPlayerBtns, paintPresets, paintFrmButtons, updateDiagCard
+local updateApiBanner, updateNetBanner, paintCapButtons, paintMinPlayerBtns, paintPresets, paintFrmButtons, paintScaleBtns, updateDiagCard, updateMemStatus, paintSlots
 
 -- ============================================================================
 -- ВКЛАДКА 1: FPS UNLOCKER + ЧЕСТНЫЙ МОНИТОРИНГ + A/B БЕНЧМАРК
@@ -2770,6 +3390,7 @@ local function buildFpsTab()
 
 	bind(btnA.Activated, function() Bench.start("A") end)
 	bind(btnB.Activated, function() Bench.start("B") end)
+	if Bench.runA then Bench.onUpdate() end
 
 	addToggleCard(page, "autoReapply", "autoReapplyDesc", 11, function()
 		return CFG.AutoReapply
@@ -3552,12 +4173,20 @@ local function buildHudTab()
 		saveConfig()
 	end)
 
-	addSectionHeader(page, "hudScale", 6)
+	addToggleCard(page, "showHints", "showHintsDesc", 6, function()
+		return CFG.ShowHints
+	end, function(val)
+		CFG.ShowHints = val
+		setHintsVisible(val)
+		saveConfig()
+	end)
+
+	addSectionHeader(page, "hudScale", 7)
 
 	local scaleRow = mk("Frame", {
 		Size = UDim2.new(1, 0, 0, 38),
 		BackgroundTransparency = 1,
-		LayoutOrder = 7,
+		LayoutOrder = 8,
 		ZIndex = 22,
 	}, page)
 	mk("UIListLayout", {
@@ -3567,7 +4196,7 @@ local function buildHudTab()
 	}, scaleRow)
 
 	local SCALES = {0.85, 1.0, 1.15, 1.3}
-	local function paintScaleBtns()
+	paintScaleBtns = function()
 		for i = 1, #SCALES do
 			local sc = SCALES[i]
 			local b = UI.scaleBtns[i]
@@ -3610,7 +4239,7 @@ local function buildHudTab()
 		Font = FONT_BOLD,
 		TextSize = 12,
 		TextColor3 = C.Text,
-		LayoutOrder = 8,
+		LayoutOrder = 9,
 		ZIndex = 22,
 	}, page)
 	addCorner(resetPosBtn, 10)
@@ -3624,13 +4253,249 @@ local function buildHudTab()
 		showToast(tr("toastHudReset"))
 	end)
 
-	addSectionHeader(page, "diagTitle", 9)
+	-- ===== ПАМЯТЬ И ПРОФИЛИ =====
+	addSectionHeader(page, "memTitle", 10)
+
+	local memStatusBar = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 32),
+		BackgroundColor3 = C.CardAlt,
+		LayoutOrder = 11,
+		ZIndex = 22,
+	}, page)
+	addCorner(memStatusBar, 9)
+	addStroke(memStatusBar, C.Stroke, 1, 0.35)
+	local memDot = mk("Frame", {
+		Position = UDim2.new(0, 10, 0.5, -4),
+		Size = UDim2.new(0, 8, 0, 8),
+		BackgroundColor3 = Env.canFile and C.Green or C.Yellow,
+		ZIndex = 23,
+	}, memStatusBar)
+	addCorner(memDot, 4)
+	local memStatusLbl = mk("TextLabel", {
+		Position = UDim2.new(0, 24, 0, 0),
+		Size = UDim2.new(1, -34, 1, 0),
+		BackgroundTransparency = 1,
+		Font = FONT_MED,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Text,
+		ZIndex = 23,
+	}, memStatusBar)
+
+	updateMemStatus = function()
+		local tpTxt = Env.queueOnTeleport ~= nil and tr("yes") or tr("no")
+		memDot.BackgroundColor3 = Env.canFile and C.Green or C.Yellow
+		setTxt(memStatusLbl, string.format(tr(Env.canFile and "memStatusFile" or "memStatusRam"), tpTxt))
+	end
+	updateMemStatus()
+
+	addToggleCard(page, "autoSave", "autoSaveDesc", 12, function()
+		return CFG.AutoSave
+	end, function(val)
+		CFG.AutoSave = val
+		saveConfigNow(true)
+	end)
+
+	addToggleCard(page, "autoExecHop", "autoExecHopDesc", 13, function()
+		return CFG.AutoExecOnHop
+	end, function(val)
+		CFG.AutoExecOnHop = val
+		saveConfig()
+	end)
+
+	local function applyAllFromConfig()
+		Unlocker.apply()
+		NetOpt.apply()
+		Boost.applyAll()
+		UI.hudPill.Visible = CFG.ShowHud
+		UI.hudMsLbl.Visible = CFG.HudExtra
+		UI.hudPingLbl.Visible = CFG.HudExtra
+		UI.hudScaleObj.Scale = CFG.HudScale
+		if UI.fpsGraphCard then UI.fpsGraphCard.Visible = CFG.ShowGraph end
+		if UI.pingGraphCard then UI.pingGraphCard.Visible = CFG.ShowGraph end
+		setHintsVisible(CFG.ShowHints)
+		clampHudPosition()
+		if paintCapButtons then paintCapButtons() end
+		if paintMinPlayerBtns then paintMinPlayerBtns() end
+		if paintPresets then paintPresets() end
+		if paintFrmButtons then paintFrmButtons() end
+		if paintScaleBtns then paintScaleBtns() end
+		if updateApiBanner then updateApiBanner() end
+		if updateNetBanner then updateNetBanner() end
+		if updateDiagCard then updateDiagCard() end
+		refreshAllControls()
+	end
+
+	-- 3 слота профилей в памяти
+	local slotsCard = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.Card,
+		LayoutOrder = 14,
+		ZIndex = 22,
+	}, page)
+	addCorner(slotsCard, 11)
+	addStroke(slotsCard, C.Stroke, 1, 0.3)
+	mk("UIPadding", {
+		PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+	}, slotsCard)
+	mk("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, slotsCard)
+
+	paintSlots = function()
+		for slot = 1, 3 do
+			local lbl = UI.slotDescLbls[slot]
+			if lbl then
+				local snap = MemData.profiles[tostring(slot)]
+				if type(snap) == "table" then
+					local capTxt = (snap.TargetFps == 0) and tr("maxLabel") or tostring(snap.TargetFps or 120)
+					local pTxt = tostring(snap.Preset or "custom")
+					setTxt(lbl, string.format("%s · %s FPS · %s", string.format(tr("slotLabel"), slot), capTxt, pTxt), C.Text)
+				else
+					setTxt(lbl, string.format("%s · %s", string.format(tr("slotLabel"), slot), tr("slotEmpty")), C.Sub)
+				end
+			end
+		end
+	end
+
+	for slot = 1, 3 do
+		local row = mk("Frame", {
+			Size = UDim2.new(1, 0, 0, 34),
+			BackgroundColor3 = C.CardAlt,
+			LayoutOrder = slot,
+			ZIndex = 23,
+		}, slotsCard)
+		addCorner(row, 8)
+		addStroke(row, C.Stroke, 1, 0.35)
+
+		local infoLbl = mk("TextLabel", {
+			Position = UDim2.new(0, 10, 0, 0),
+			Size = UDim2.new(1, -132, 1, 0),
+			BackgroundTransparency = 1,
+			Font = FONT_MED,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.Sub,
+			ZIndex = 24,
+		}, row)
+		UI.slotDescLbls[slot] = infoLbl
+
+		local saveB = mk("TextButton", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -64, 0.5, 0),
+			Size = UDim2.new(0, 56, 0, 24),
+			BackgroundColor3 = C.Card,
+			Font = FONT_BOLD,
+			TextSize = 10,
+			TextColor3 = C.Accent,
+			ZIndex = 24,
+		}, row)
+		addCorner(saveB, 6)
+		addStroke(saveB, C.AccentDim, 1, 0.3)
+		bindText(saveB, "slotSave")
+
+		local loadB = mk("TextButton", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -5, 0.5, 0),
+			Size = UDim2.new(0, 54, 0, 24),
+			BackgroundColor3 = C.Accent,
+			Font = FONT_BOLD,
+			TextSize = 10,
+			TextColor3 = C.DarkText,
+			ZIndex = 24,
+		}, row)
+		addCorner(loadB, 6)
+		bindText(loadB, "slotLoad")
+
+		bind(saveB.Activated, function()
+			saveProfileSlot(slot)
+			paintSlots()
+			showToast(string.format(tr("toastSlotSaved"), slot))
+		end)
+		bind(loadB.Activated, function()
+			if loadProfileSlot(slot) then
+				applyAllFromConfig()
+				showToast(string.format(tr("toastSlotLoaded"), slot))
+			else
+				showToast(string.format(tr("toastSlotEmpty"), slot))
+			end
+		end)
+	end
+	paintSlots()
+
+	local memBtnRow = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundTransparency = 1,
+		LayoutOrder = 15,
+		ZIndex = 22,
+	}, page)
+	mk("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, memBtnRow)
+
+	local saveNowBtn = mk("TextButton", {
+		Size = UDim2.new(0.5, -3, 1, 0),
+		BackgroundColor3 = C.AccentDim,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Text,
+		LayoutOrder = 1,
+		ZIndex = 23,
+	}, memBtnRow)
+	addCorner(saveNowBtn, 9)
+	addStroke(saveNowBtn, C.Accent, 1, 0.35)
+	bindText(saveNowBtn, "saveNowBtn")
+	bind(saveNowBtn.Activated, function()
+		saveConfigNow(true)
+		showToast(tr("toastSaved"))
+	end)
+
+	local resetMemBtn = mk("TextButton", {
+		Size = UDim2.new(0.5, -3, 1, 0),
+		BackgroundColor3 = C.Card,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Yellow,
+		LayoutOrder = 2,
+		ZIndex = 23,
+	}, memBtnRow)
+	addCorner(resetMemBtn, 9)
+	addStroke(resetMemBtn, C.Stroke, 1, 0.3)
+	bindText(resetMemBtn, "resetMemBtn")
+	bind(resetMemBtn.Activated, function()
+		if not UI.resetArmed then
+			UI.resetArmed = true
+			resetMemBtn.Text = tr("resetMemConfirm")
+			resetMemBtn.BackgroundColor3 = Color3.fromRGB(68, 52, 20)
+			task.delay(3.0, function()
+				if State.alive and UI.resetArmed then
+					UI.resetArmed = false
+					resetMemBtn.Text = tr("resetMemBtn")
+					resetMemBtn.BackgroundColor3 = C.Card
+				end
+			end)
+			return
+		end
+		UI.resetArmed = false
+		resetMemBtn.Text = tr("resetMemBtn")
+		resetMemBtn.BackgroundColor3 = C.Card
+		resetMemory()
+		Bench.runA, Bench.runB = nil, nil
+		if Bench.onUpdate then Bench.onUpdate() end
+		paintSlots()
+		applyAllFromConfig()
+		showToast(tr("toastReset"))
+	end)
+
+	addSectionHeader(page, "diagTitle", 16)
 
 	local diagCard = mk("Frame", {
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.Card,
-		LayoutOrder = 10,
+		LayoutOrder = 17,
 		ZIndex = 22,
 	}, page)
 	addCorner(diagCard, 11)
@@ -3679,8 +4544,8 @@ local function buildHudTab()
 			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr,
 			"setfflag: " .. yn(Env.setfflag ~= nil) .. " (" .. tostring(State.activeNetFlags + State.activeGfxFlags) .. " active)",
 			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil),
-			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  OS CPU%: N/A (Luau)",
-			string.format("Screen: %dx%d  |  Server: %s", math.floor(vp.X), math.floor(vp.Y), jobShort),
+			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. (Env.canFile and "File" or "RAM") .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
+			string.format("Screen: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
 		}, "\n"))
 	end
 
@@ -3690,7 +4555,7 @@ local function buildHudTab()
 		Font = FONT_BOLD,
 		TextSize = 13,
 		TextColor3 = C.Red,
-		LayoutOrder = 11,
+		LayoutOrder = 18,
 		ZIndex = 22,
 	}, page)
 	addCorner(unloadBtn, 10)
@@ -3723,8 +4588,9 @@ buildHudTab()
 -- ============================================================================
 -- Управление окном, сменой языка и полной очисткой ресурсов
 -- ============================================================================
-setMenuOpen = function(open)
+setMenuOpen = function(open, silent)
 	State.menuOpen = open
+	CFG.MenuOpen = open
 	UI.mainWin.Visible = open
 	UI.hudStroke.Color = open and C.Accent or C.Stroke
 	if open then
@@ -3732,16 +4598,23 @@ setMenuOpen = function(open)
 		if updateDiagCard then updateDiagCard() end
 		if updateApiBanner then updateApiBanner() end
 		if updateNetBanner then updateNetBanner() end
+		if updateMemStatus then updateMemStatus() end
+	else
+		if UI.hintOverlay then
+			UI.hintOverlay.Visible = false
+			UI.activeHintKey = nil
+		end
 	end
+	if not silent then saveConfig() end
 end
 
 bind(UI.minBtn.Activated, function()
-	setMenuOpen(false)
 	if not CFG.ShowHud then
 		CFG.ShowHud = true
 		UI.hudPill.Visible = true
 		refreshAllControls()
 	end
+	setMenuOpen(false)
 end)
 
 bind(UI.langBtn.Activated, function()
@@ -3754,11 +4627,16 @@ bind(UI.langBtn.Activated, function()
 	if paintCapButtons then paintCapButtons() end
 	if paintMinPlayerBtns then paintMinPlayerBtns() end
 	if paintFrmButtons then paintFrmButtons() end
+	if paintSlots then paintSlots() end
 	if updateApiBanner then updateApiBanner() end
 	if updateNetBanner then updateNetBanner() end
 	if updateDiagCard then updateDiagCard() end
+	if updateMemStatus then updateMemStatus() end
 	if onScanStatusChanged then onScanStatusChanged() end
 	if Bench.onUpdate then Bench.onUpdate() end
+	if UI.hintOverlay and UI.hintOverlay.Visible and UI.activeHintKey then
+		showHint(UI.activeHintKey)
+	end
 	saveConfig()
 end)
 
@@ -3953,4 +4831,11 @@ Boost.applyAll()
 if updateApiBanner then updateApiBanner() end
 if updateNetBanner then updateNetBanner() end
 if updateDiagCard then updateDiagCard() end
-setMenuOpen(true)
+if updateMemStatus then updateMemStatus() end
+selectTab(CFG.LastTab or "fps", true)
+if CFG.MenuOpen == false and not CFG.ShowHud then
+	CFG.ShowHud = true
+	UI.hudPill.Visible = true
+	refreshAllControls()
+end
+setMenuOpen(CFG.MenuOpen ~= false, true)
