@@ -172,6 +172,8 @@ local L = {
 		netZeroLag = "Нулевая искусственная задержка",
 		netZeroLagDesc = "Удерживает settings().Network.IncomingReplicationLag = 0",
 		serverFinderTitle = "ПОИСК БЛИЖАЙШЕГО СЕРВЕРА (РЕАЛЬНЫЙ PING)",
+		serverMinLbl = "Мин. игроков:",
+		serverAny = "Любой",
 		scanServersBtn = "Найти лучший сервер",
 		hopBestBtn = "Прыгнуть в лучший",
 		rejoinBtn = "Перезайти",
@@ -179,10 +181,12 @@ local L = {
 		serverScanning = "Запрос списка серверов...",
 		serverCooldown = "Подожди %d с перед новым сканированием",
 		serverNone = "Подходящих открытых серверов не найдено",
+		serverNoneMin = "Нет открытых серверов с %d+ игроками",
 		serverErr = "Список серверов недоступен (лимит запросов Roblox)",
-		serverFound = "Найдено: %d · Лучший: %d мс · %d FPS сервера",
+		serverFound = "Найдено: %d · Лучший: %d мс · %d/%d игр.",
+		serverFoundMin = "Найдено (%d+): %d · Лучший: %d мс · %d/%d",
 		serverJoin = "Войти",
-		serverJoining = "Переход на сервер (%d мс)...",
+		serverJoining = "Переход: %d мс · %d/%d игроков...",
 		netBannerOk = "Клиент оптимизирован · %d FFlags активно",
 		netBannerNoFlag = "Только IncomingReplicationLag (нет setfflag)",
 		netBannerOff = "Клиентская сетевая оптимизация выключена",
@@ -308,6 +312,8 @@ local L = {
 		netZeroLag = "Zero Artificial Replication Lag",
 		netZeroLagDesc = "Keeps settings().Network.IncomingReplicationLag = 0",
 		serverFinderTitle = "LOWEST-PING SERVER FINDER (REAL PING)",
+		serverMinLbl = "Min players:",
+		serverAny = "Any",
 		scanServersBtn = "Scan Best Servers",
 		hopBestBtn = "Hop to Best",
 		rejoinBtn = "Rejoin",
@@ -315,10 +321,12 @@ local L = {
 		serverScanning = "Fetching public servers...",
 		serverCooldown = "Wait %ds before scanning again",
 		serverNone = "No suitable open servers found",
+		serverNoneMin = "No open servers with %d+ players",
 		serverErr = "Server list unavailable (Roblox rate limit)",
-		serverFound = "Found: %d · Best: %d ms · %d server FPS",
+		serverFound = "Found: %d · Best: %d ms · %d/%d",
+		serverFoundMin = "Found (%d+): %d · Best: %d ms · %d/%d",
 		serverJoin = "Join",
-		serverJoining = "Joining server (%d ms)...",
+		serverJoining = "Joining: %d ms · %d/%d players...",
 		netBannerOk = "Client optimized · %d FFlags active",
 		netBannerNoFlag = "IncomingReplicationLag only (no setfflag)",
 		netBannerOff = "Client network optimization disabled",
@@ -407,6 +415,7 @@ local CFG = {
 	NetPacketDrain = true,
 	NetAntiTelemetry = true,
 	NetZeroReplicationLag = true,
+	ServerMinPlayers = 0,
 
 	FrmLevel = 0,
 	NoShadows = true,
@@ -491,6 +500,7 @@ local State = {
 	adaptiveLowTime = 0,
 	serverScanning = false,
 	lastServerScan = 0,
+	allServers = {},
 	servers = {},
 	conns = {},
 	serverConns = {},
@@ -709,34 +719,60 @@ local function httpGetJson(url)
 	return nil, "http_fail"
 end
 
+function NetOpt.filterServers(minPlayers)
+	local minP = math.max(0, math.floor(tonumber(minPlayers) or 0))
+	local out = {}
+	for i = 1, #State.allServers do
+		local s = State.allServers[i]
+		if s.playing >= minP then
+			out[#out + 1] = s
+		end
+	end
+	State.servers = out
+	return out
+end
+
 function NetOpt.scanBestServers(onDone)
 	if State.serverScanning then return end
 	local now = os.clock()
 	local cd = 10 - (now - State.lastServerScan)
 	if State.lastServerScan > 0 and cd > 0 then
-		if onDone then onDone(State.servers, "cooldown", math.ceil(cd)) end
+		if onDone then onDone(NetOpt.filterServers(CFG.ServerMinPlayers), "cooldown", math.ceil(cd)) end
 		return
 	end
 	State.serverScanning = true
 	State.lastServerScan = now
 	task.spawn(function()
-		local url = string.format(
-			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+		local minP = math.max(0, math.floor(CFG.ServerMinPlayers or 0))
+		local baseUrl = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100",
 			game.PlaceId
 		)
-		local data, err = httpGetJson(url)
-		local list = {}
-		if data and type(data.data) == "table" then
+		local seen = {}
+		local all = {}
+		local lastErr = nil
+		local cursor = nil
+		local matchedCount = 0
+
+		for pageIdx = 1, 2 do
+			local url = cursor and (baseUrl .. "&cursor=" .. HttpService:UrlEncode(cursor)) or baseUrl
+			local data, err = httpGetJson(url)
+			if err then lastErr = err end
+			if not (data and type(data.data) == "table") then break end
+
+			local lowestPlayingOnPage = 9999
 			for i = 1, #data.data do
 				local s = data.data[i]
-				if type(s) == "table" and s.id and s.id ~= game.JobId then
+				if type(s) == "table" and s.id and s.id ~= game.JobId and not seen[s.id] then
+					seen[s.id] = true
 					local playing = tonumber(s.playing) or 0
 					local maxP = tonumber(s.maxPlayers) or 0
 					local ping = tonumber(s.ping)
 					local sfps = tonumber(s.fps) or 60
+					if playing < lowestPlayingOnPage then lowestPlayingOnPage = playing end
 					if maxP > 0 and playing < maxP and ping and ping > 0 then
 						local score = ping + math.max(0, 58 - sfps) * 3
-						list[#list + 1] = {
+						all[#all + 1] = {
 							id = s.id,
 							ping = math.floor(ping + 0.5),
 							fps = math.floor(sfps + 0.5),
@@ -744,17 +780,26 @@ function NetOpt.scanBestServers(onDone)
 							maxPlayers = maxP,
 							score = score,
 						}
+						if playing >= minP then matchedCount += 1 end
 					end
 				end
 			end
-			table.sort(list, function(a, b)
-				if a.score ~= b.score then return a.score < b.score end
-				return a.ping < b.ping
-			end)
+
+			cursor = (type(data.nextPageCursor) == "string" and #data.nextPageCursor > 0) and data.nextPageCursor or nil
+			-- Вторую страницу запрашиваем только если нужен фильтр по онлайну и на 1-й странице мало совпадений
+			if pageIdx == 1 and (not cursor or minP <= 0 or matchedCount >= 8 or lowestPlayingOnPage < minP) then
+				break
+			end
 		end
-		State.servers = list
+
+		table.sort(all, function(a, b)
+			if a.score ~= b.score then return a.score < b.score end
+			return a.ping < b.ping
+		end)
+		State.allServers = all
+		local filtered = NetOpt.filterServers(CFG.ServerMinPlayers)
 		State.serverScanning = false
-		if State.alive and onDone then onDone(list, err, 0) end
+		if State.alive and onDone then onDone(filtered, lastErr, 0) end
 	end)
 end
 
@@ -1685,6 +1730,7 @@ local UI = {
 	fpsBars = {},
 	pingBars = {},
 	capBtns = {},
+	minPlayerBtns = {},
 	presetBtns = {},
 	frmBtns = {},
 	scaleBtns = {},
@@ -2348,7 +2394,7 @@ do
 	end
 end
 
-local updateApiBanner, updateNetBanner, paintCapButtons, paintPresets, paintFrmButtons, updateDiagCard
+local updateApiBanner, updateNetBanner, paintCapButtons, paintMinPlayerBtns, paintPresets, paintFrmButtons, updateDiagCard
 
 -- ============================================================================
 -- ВКЛАДКА 1: FPS UNLOCKER + ЧЕСТНЫЙ МОНИТОРИНГ + A/B БЕНЧМАРК
@@ -2886,10 +2932,148 @@ local function buildNetTab()
 	}, serverCard)
 	mk("UIListLayout", {Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder}, serverCard)
 
+	-- Настройка минимума игроков для поиска и «Прыгнуть в лучший»
+	local minRow = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+		ZIndex = 23,
+	}, serverCard)
+
+	local minLbl = mk("TextLabel", {
+		Size = UDim2.new(1, -132, 1, 0),
+		BackgroundTransparency = 1,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Text,
+		ZIndex = 24,
+	}, minRow)
+	bindText(minLbl, "serverMinLbl")
+
+	local stepBox = mk("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.new(0, 126, 0, 28),
+		BackgroundTransparency = 1,
+		ZIndex = 24,
+	}, minRow)
+	mk("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, stepBox)
+
+	local minusBtn = mk("TextButton", {
+		Size = UDim2.new(0, 30, 0, 28),
+		BackgroundColor3 = C.CardAlt,
+		Font = FONT_BOLD,
+		TextSize = 15,
+		TextColor3 = C.Text,
+		Text = "−",
+		LayoutOrder = 1,
+		ZIndex = 25,
+	}, stepBox)
+	addCorner(minusBtn, 7)
+	addStroke(minusBtn, C.Stroke, 1, 0.3)
+
+	local minValLbl = mk("TextLabel", {
+		Size = UDim2.new(0, 56, 0, 28),
+		BackgroundColor3 = C.Bg,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Accent,
+		Text = "",
+		LayoutOrder = 2,
+		ZIndex = 25,
+	}, stepBox)
+	addCorner(minValLbl, 7)
+	addStroke(minValLbl, C.AccentDim, 1, 0.35)
+
+	local plusBtn = mk("TextButton", {
+		Size = UDim2.new(0, 30, 0, 28),
+		BackgroundColor3 = C.CardAlt,
+		Font = FONT_BOLD,
+		TextSize = 15,
+		TextColor3 = C.Text,
+		Text = "+",
+		LayoutOrder = 3,
+		ZIndex = 25,
+	}, stepBox)
+	addCorner(plusBtn, 7)
+	addStroke(plusBtn, C.Stroke, 1, 0.3)
+
+	-- Быстрые пресеты минимума игроков (1 тап)
+	local chipRow = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 28),
+		BackgroundTransparency = 1,
+		LayoutOrder = 2,
+		ZIndex = 23,
+	}, serverCard)
+	mk("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, chipRow)
+
+	local MIN_PLAYER_PRESETS = {0, 5, 10, 12, 15, 20}
+	local renderServers -- forward declaration
+
+	paintMinPlayerBtns = function()
+		local cur = math.max(0, math.floor(CFG.ServerMinPlayers or 0))
+		setTxt(minValLbl, cur == 0 and tr("serverAny") or (tostring(cur) .. "+"))
+		for i = 1, #MIN_PLAYER_PRESETS do
+			local v = MIN_PLAYER_PRESETS[i]
+			local b = UI.minPlayerBtns[v]
+			if b then
+				local sel = (cur == v)
+				b.Text = (v == 0) and tr("serverAny") or (tostring(v) .. "+")
+				tw(b, true, {
+					BackgroundColor3 = sel and C.Accent or C.CardAlt,
+					TextColor3 = sel and C.DarkText or C.Sub,
+				})
+				local st = b:FindFirstChildOfClass("UIStroke")
+				if st then st.Color = sel and C.Accent or C.Stroke end
+			end
+		end
+	end
+
+	local function setMinPlayers(val)
+		CFG.ServerMinPlayers = math.clamp(math.floor(val), 0, 99)
+		saveConfig()
+		paintMinPlayerBtns()
+		if #State.allServers > 0 and renderServers then
+			renderServers(NetOpt.filterServers(CFG.ServerMinPlayers), nil, 0)
+		end
+	end
+
+	for i = 1, #MIN_PLAYER_PRESETS do
+		local v = MIN_PLAYER_PRESETS[i]
+		local b = mk("TextButton", {
+			Size = UDim2.new(1 / #MIN_PLAYER_PRESETS, -3.5, 1, 0),
+			BackgroundColor3 = C.CardAlt,
+			Font = FONT_BOLD,
+			TextSize = 10,
+			TextColor3 = C.Sub,
+			LayoutOrder = i,
+			ZIndex = 24,
+		}, chipRow)
+		addCorner(b, 7)
+		addStroke(b, C.Stroke, 1, 0.3)
+		UI.minPlayerBtns[v] = b
+		bind(b.Activated, function() setMinPlayers(v) end)
+	end
+
+	bind(minusBtn.Activated, function() setMinPlayers((CFG.ServerMinPlayers or 0) - 1) end)
+	bind(plusBtn.Activated, function() setMinPlayers((CFG.ServerMinPlayers or 0) + 1) end)
+	paintMinPlayerBtns()
+
 	local btnRow = mk("Frame", {
 		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundTransparency = 1,
-		LayoutOrder = 1,
+		LayoutOrder = 3,
 		ZIndex = 23,
 	}, serverCard)
 	mk("UIListLayout", {
@@ -2943,7 +3127,7 @@ local function buildNetTab()
 		TextSize = 11,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = C.Sub,
-		LayoutOrder = 2,
+		LayoutOrder = 4,
 		ZIndex = 23,
 	}, serverCard)
 	bindText(serverStatusLbl, "serverIdle")
@@ -2953,7 +3137,7 @@ local function buildNetTab()
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		Visible = false,
-		LayoutOrder = 3,
+		LayoutOrder = 5,
 		ZIndex = 23,
 	}, serverCard)
 	mk("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, serverListBox)
@@ -2965,7 +3149,7 @@ local function buildNetTab()
 		table.clear(State.serverConns)
 	end
 
-	local function renderServers(list, err, cdSec)
+	renderServers = function(list, err, cdSec)
 		if err == "cooldown" then
 			setTxt(serverStatusLbl, string.format(tr("serverCooldown"), cdSec or 5), C.Yellow)
 			return
@@ -2979,12 +3163,22 @@ local function buildNetTab()
 			setTxt(serverStatusLbl, tr("serverErr"), C.Red)
 			return
 		end
+		local minP = math.max(0, math.floor(CFG.ServerMinPlayers or 0))
 		if #list == 0 then
 			serverListBox.Visible = false
-			setTxt(serverStatusLbl, tr("serverNone"), C.Yellow)
+			if minP > 0 then
+				setTxt(serverStatusLbl, string.format(tr("serverNoneMin"), minP), C.Yellow)
+			else
+				setTxt(serverStatusLbl, tr("serverNone"), C.Yellow)
+			end
 			return
 		end
-		setTxt(serverStatusLbl, string.format(tr("serverFound"), #list, list[1].ping, list[1].fps), C.Green)
+		local top = list[1]
+		if minP > 0 then
+			setTxt(serverStatusLbl, string.format(tr("serverFoundMin"), minP, #list, top.ping, top.playing, top.maxPlayers), C.Green)
+		else
+			setTxt(serverStatusLbl, string.format(tr("serverFound"), #list, top.ping, top.playing, top.maxPlayers), C.Green)
+		end
 		serverListBox.Visible = true
 		local showN = math.min(4, #list)
 		for i = 1, showN do
@@ -3023,7 +3217,7 @@ local function buildNetTab()
 			}, item)
 			addCorner(jBtn, 6)
 			State.serverConns[#State.serverConns + 1] = jBtn.Activated:Connect(function()
-				showToast(string.format(tr("serverJoining"), srv.ping))
+				showToast(string.format(tr("serverJoining"), srv.ping, srv.playing, srv.maxPlayers))
 				NetOpt.joinServer(srv.id)
 			end)
 		end
@@ -3035,17 +3229,19 @@ local function buildNetTab()
 	end)
 
 	bind(hopBestBtn.Activated, function()
-		if #State.servers > 0 then
-			local best = State.servers[1]
-			showToast(string.format(tr("serverJoining"), best.ping))
+		local filtered = NetOpt.filterServers(CFG.ServerMinPlayers)
+		if #filtered > 0 then
+			local best = filtered[1]
+			showToast(string.format(tr("serverJoining"), best.ping, best.playing, best.maxPlayers))
 			NetOpt.joinServer(best.id)
 		else
 			setTxt(serverStatusLbl, tr("serverScanning"), C.Accent)
 			NetOpt.scanBestServers(function(list, err, cd)
 				renderServers(list, err, cd)
 				if err ~= "cooldown" and #list > 0 then
-					showToast(string.format(tr("serverJoining"), list[1].ping))
-					NetOpt.joinServer(list[1].id)
+					local best = list[1]
+					showToast(string.format(tr("serverJoining"), best.ping, best.playing, best.maxPlayers))
+					NetOpt.joinServer(best.id)
 				end
 			end)
 		end
@@ -3556,6 +3752,7 @@ bind(UI.langBtn.Activated, function()
 		b.lbl.Text = tr(b.key)
 	end
 	if paintCapButtons then paintCapButtons() end
+	if paintMinPlayerBtns then paintMinPlayerBtns() end
 	if paintFrmButtons then paintFrmButtons() end
 	if updateApiBanner then updateApiBanner() end
 	if updateNetBanner then updateNetBanner() end
