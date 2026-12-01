@@ -1069,11 +1069,18 @@ local function fflagValuesMatch(a, b)
 	return (na ~= nil and nb ~= nil and na == nb)
 end
 
-function FFlagMgr.set(name, value)
+function FFlagMgr.set(name, value, force)
 	if not Env.setfflag then return false, false end
 	local strVal = tostring(value)
-	if FFlagMgr.applied[name] == strVal then
-		return true, FFlagMgr.verified[name] == true
+	if not force and FFlagMgr.applied[name] == strVal then
+		if not Env.getfflag then
+			return true, FFlagMgr.verified[name] == true
+		end
+		local okChk, curChk = pcall(Env.getfflag, name)
+		if okChk and curChk ~= nil and fflagValuesMatch(curChk, strVal) then
+			FFlagMgr.verified[name] = true
+			return true, true
+		end
 	end
 	if FFlagMgr.saved[name] == nil then
 		if Env.getfflag then
@@ -1194,6 +1201,20 @@ function Unlocker.apply()
 	local usedCap, usedFlag = false, false
 	local appliedNum = target
 
+	-- Сначала принудительно обновляем FFlags (force = true, чтобы перезапуск и AutoReapply никогда не пропускали запись)
+	if Env.setfflag then
+		if target == 0 or target > 240 then
+			FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", true)
+		else
+			FFlagMgr.reset("FFlagTaskSchedulerLimitTargetFpsTo2402")
+		end
+		local flagVal = tostring(target == 0 and 9999 or target)
+		local ok1 = FFlagMgr.set("TaskSchedulerTargetFps", flagVal, true)
+		local ok2 = FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal, true)
+		usedFlag = ok1 or ok2
+	end
+
+	-- Затем применяем setfpscap последним, чтобы он имел приоритет над внутренним лимитом планировщика
 	if Env.setfpscap then
 		if target == 0 then
 			if State.workingUncapped ~= nil then
@@ -1222,19 +1243,11 @@ function Unlocker.apply()
 		else
 			usedCap = pcall(Env.setfpscap, target)
 			appliedNum = target
+			local check = Unlocker.readCap()
+			if target > 60 and check ~= nil and check > 0 and check <= 65 then
+				pcall(Env.setfpscap, target)
+			end
 		end
-	end
-
-	if Env.setfflag then
-		if target == 0 or target > 240 then
-			FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False")
-		else
-			FFlagMgr.reset("FFlagTaskSchedulerLimitTargetFpsTo2402")
-		end
-		local flagVal = tostring(target == 0 and 9999 or target)
-		local ok1 = FFlagMgr.set("TaskSchedulerTargetFps", flagVal)
-		local ok2 = FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal)
-		usedFlag = ok1 or ok2
 	end
 
 	if usedCap and usedFlag then State.activeMethod = "setfpscap + fflag"
@@ -5461,6 +5474,8 @@ task.spawn(function()
 		elapsedWatchdog += step
 		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 3.0 then
 			elapsedWatchdog = 0
+			local sched = Unlocker.scheduledCap()
+			local expected = (sched == 0) and (State.workingUncapped or 0) or sched
 			local cur = Unlocker.readCap()
 			if cur == nil then
 				elapsedNoRead += 3.0
@@ -5470,9 +5485,12 @@ task.spawn(function()
 				end
 			else
 				elapsedNoRead = 0
-				local sched = Unlocker.scheduledCap()
-				local expected = (sched == 0) and (State.workingUncapped or 0) or sched
-				if math.abs(cur - expected) > 1.5 then Unlocker.apply() end
+				local stuckAt60 = (sched == 0 or sched > 60)
+					and Metrics.avgFps ~= nil and Metrics.avgFps <= 62
+					and (os.clock() - State.capAppliedAt) >= 8.0
+				if math.abs(cur - expected) > 1.5 or stuckAt60 then
+					Unlocker.apply()
+				end
 			end
 		end
 
@@ -5573,6 +5591,9 @@ end)
 -- Запуск
 -- ============================================================================
 Unlocker.apply()
+task.delay(1.5, function()
+	if State.alive and CFG.Enabled then Unlocker.apply() end
+end)
 NetOpt.apply()
 Boost.applyAll()
 if updateApiBanner then updateApiBanner() end
