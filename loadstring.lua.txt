@@ -1,13 +1,11 @@
--- Unicrase Mobile FPS & Ping Optimizer v2.0.0
--- Максимально лёгкий FPS Unlocker + Оптимизатор графики + Снижение пинга и задержки для телефонов (Android / iOS)
--- Поддержка: setfpscap / getfpscap / setfflag / getfflag / sethiddenproperty / settings().Network / Server Hop
--- Использование: loadstring(game:HttpGet("..."))()
+-- UNICRASE FPS — Maximum FPS & Ultra Low Latency (v2.1.0 Mobile)
+-- Лёгкий, честный и обратимый FPS Unlocker + Оптимизатор графики + Мониторинг сети + A/B Бенчмарк для Android / iOS
+-- Запуск: loadstring(game:HttpGet("..."))()
 
 if not game:IsLoaded() then
 	pcall(function() game.Loaded:Wait() end)
 end
 
--- Очистка предыдущего экземпляра при повторном запуске
 if type(_G.UnicraseFPS_Stop) == "function" then
 	pcall(_G.UnicraseFPS_Stop, false)
 end
@@ -31,7 +29,7 @@ while not LocalPlayer do
 end
 
 -- ============================================================================
--- Определение возможностей executor / окружения
+-- Определение реальных возможностей окружения (без фиктивных API)
 -- ============================================================================
 local Env = {}
 do
@@ -45,9 +43,7 @@ do
 		for i = 1, #names do
 			local n = names[i]
 			local fn = g[n]
-			if type(fn) ~= "function" then
-				fn = rawget(_G, n)
-			end
+			if type(fn) ~= "function" then fn = rawget(_G, n) end
 			if type(fn) ~= "function" then
 				local ok, v = pcall(function()
 					if n == "setfpscap" then return setfpscap
@@ -76,9 +72,7 @@ do
 				end)
 				if ok and type(v) == "function" then fn = v end
 			end
-			if type(fn) == "function" then
-				return fn
-			end
+			if type(fn) == "function" then return fn end
 		end
 		return nil
 	end
@@ -108,6 +102,14 @@ do
 	local okNet, netS = pcall(function() return settings().Network end)
 	Env.networkSettings = okNet and netS or nil
 
+	local okHb, hbVal = pcall(function() return Stats.HeartbeatTimeMs end)
+	Env.hasHbTime = okHb and type(hbVal) == "number"
+
+	local okPingItem, pingItem = pcall(function()
+		return Stats.Network.ServerStatsItem["Data Ping"]
+	end)
+	Env.dataPingItem = (okPingItem and pingItem) or nil
+
 	Env.isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 end
 
@@ -117,68 +119,75 @@ end
 local L = {
 	ru = {
 		title = "UNICRASE FPS",
-		subtitle = "Mobile FPS & Ping Optimizer",
+		subtitle = "Max FPS · Ultra Low Latency",
 		tabFps = "FPS",
-		tabNet = "Пинг",
+		tabNet = "Сеть",
 		tabBoost = "Графика",
 		tabHud = "HUD",
 
 		masterUnlock = "Разблокировка FPS",
 		masterUnlockDesc = "Снимает лимит 60 FPS через setfpscap и FFlags",
-		turboBtn = "Турбо-режим (Макс FPS + Мин. задержка)",
-		turboActive = "Турбо-режим активен!",
-		targetTitle = "ЦЕЛЕВОЙ ЛИМИТ FPS",
+		turboBtn = "Режим 120 FPS + Мин. задержка (1 тап)",
+		turboActive = "Применено: 120 FPS + оптимизация задержки",
+		targetTitle = "ЦЕЛЕВОЙ ЛИМИТ FPS (120 ГЦ РЕКОМЕНДОВАНО)",
 		maxLabel = "MAX",
-		statFps = "FPS",
-		statMs = "КАДР мс",
+		statCurFps = "ТЕК. FPS",
+		statAvgFps = "СР. FPS",
 		statLow = "1% LOW",
-		statPing = "ПИНГ мс",
+		statMs = "КАДР мс",
+		statJitterFt = "±МС / ЛАГ",
+		statInput = "ВВОД→КАДР",
+		statHb = "HB мс",
 		statRam = "ОЗУ МБ",
 		graphTitle = "ГРАФИК FPS (РЕАЛЬНОЕ ВРЕМЯ)",
 		autoReapply = "Авто-удержание лимита",
 		autoReapplyDesc = "Возвращает лимит после сворачивания и сбросов",
 		adaptiveBoost = "Адаптивный авто-буст",
-		adaptiveBoostDesc = "Автоматически усиливает оптимизацию при просадках",
+		adaptiveBoostDesc = "Усиливает оптимизацию при длительных просадках",
 		afkMode = "AFK режим (выкл. 3D рендер)",
 		afkModeDesc = "Снижает нагрев и расход батареи почти до 0",
 		afkWakeTitle = "3D РЕНДЕР ОТКЛЮЧЁН",
 		afkWakeSub = "Охлаждение активно · Коснись экрана чтобы вернуться",
 		afkWakeBtn = "Вернуть 3D рендер",
 
-		netMaster = "Оптимизация пинга и задержки",
-		netMasterDesc = "Снижает буферизацию пакетов, джиттер и фоновый трафик",
+		benchTitle = "A/B БЕНЧМАРК (10 СЕК · ЧЕСТНЫЕ ЗАМЕРЫ)",
+		benchBtnA = "Замер A (До)",
+		benchBtnB = "Замер B (После)",
+		benchRunning = "Идёт замер: %d с...",
+		benchIdle = "Сделай замер A до настроек и B после в одной сцене",
+
+		netMaster = "Клиентская оптимизация задержки",
+		netMasterDesc = "Уменьшает локальную очередь пакетов и фоновый трафик",
 		netStatPing = "ПИНГ мс",
 		netStatJitter = "ДЖИТТЕР",
-		netStatTotal = "ОТКЛИК",
+		netStatSpikes = "СКАЧКИ",
 		netStatIn = "ВХОД КБ/с",
 		netStatOut = "ИСХ КБ/с",
-		netGraphTitle = "ГРАФИК ПИНГА И СТАБИЛЬНОСТИ",
-		netMtuTitle = "РАЗМЕР ПАКЕТА (MTU ДЛЯ МОБИЛЬНОЙ СЕТИ)",
-		mtuAuto = "Авто",
-		netPacketDrain = "Мгновенная обработка пакетов",
-		netPacketDrainDesc = "Убирает очередь пакетов между кадрами (меньше задержка)",
-		netAntiTelem = "Отключить телеметрию Roblox",
-		netAntiTelemDesc = "Убирает фоновые HTTP-запросы, мешающие пингу",
-		netZeroLag = "Нулевая задержка репликации",
-		netZeroLagDesc = "Устанавливает IncomingReplicationLag = 0",
-		netFastRetrans = "Быстрый переповтор RakNet (Wi-Fi / 4G)",
-		netFastRetransDesc = "Ускоряет восстановление при потерях пакетов на мобильной сети",
-		serverFinderTitle = "ПОИСК СЕРВЕРА С МИНИМАЛЬНЫМ ПИНГОМ",
+		netGraphTitle = "ГРАФИК ПИНГА (ОТДЕЛЬНО ОТ FPS)",
+		netNote = "Ограничение Roblox: клиентский скрипт не меняет физический маршрут до сервера и не подменяет Ping. Снизить реальный Ping можно только выбором ближайшего сервера ниже или переходом на стабильный 5 ГГц Wi-Fi.",
+		netPacketDrain = "Снятие очереди входящих пакетов",
+		netPacketDrainDesc = "Увеличивает лимит обработки пакетов за кадр (FFlag)",
+		netAntiTelem = "Отключить фоновую телеметрию Roblox",
+		netAntiTelemDesc = "Убирает фоновые HTTP-запросы телеметрии (FFlag)",
+		netZeroLag = "Нулевая искусственная задержка",
+		netZeroLagDesc = "Удерживает settings().Network.IncomingReplicationLag = 0",
+		serverFinderTitle = "ПОИСК БЛИЖАЙШЕГО СЕРВЕРА (РЕАЛЬНЫЙ PING)",
 		scanServersBtn = "Найти лучший сервер",
 		hopBestBtn = "Прыгнуть в лучший",
 		rejoinBtn = "Перезайти",
-		serverIdle = "Нажми «Найти», чтобы сравнить пинг серверов этой игры",
-		serverScanning = "Сканирование серверов...",
+		serverIdle = "Запрос идёт только по кнопке (без фонового спама)",
+		serverScanning = "Запрос списка серверов...",
+		serverCooldown = "Подожди %d с перед новым сканированием",
 		serverNone = "Подходящих открытых серверов не найдено",
-		serverErr = "Серверы временно недоступны (лимит запросов Roblox)",
-		serverFound = "Найдено серверов: %d · Лучший: %d мс",
+		serverErr = "Список серверов недоступен (лимит запросов Roblox)",
+		serverFound = "Найдено: %d · Лучший: %d мс · %d FPS сервера",
 		serverJoin = "Войти",
 		serverJoining = "Переход на сервер (%d мс)...",
-		netBannerOk = "Сеть оптимизирована · %d FFlags активно",
-		netBannerNoFlag = "Режим без FFlags (IncomingReplicationLag)",
-		netBannerOff = "Сетевая оптимизация выключена",
+		netBannerOk = "Клиент оптимизирован · %d FFlags активно",
+		netBannerNoFlag = "Только IncomingReplicationLag (нет setfflag)",
+		netBannerOff = "Клиентская сетевая оптимизация выключена",
 
-		presetsTitle = "ПРЕСЕТЫ ОПТИМИЗАЦИИ",
+		presetsTitle = "ПРЕСЕТЫ ОПТИМИЗАЦИИ ГРАФИКИ",
 		pOff = "Выкл",
 		pBalanced = "Баланс",
 		pUltra = "Ультра",
@@ -190,7 +199,7 @@ local L = {
 		scanReady = "Обработано объектов: %d",
 		togglesTitle = "ТОНКАЯ НАСТРОЙКА (100% ОБРАТИМО)",
 		noShadows = "Отключить тени (+ FFlag)",
-		noShadowsDesc = "GlobalShadows + тени деталей + RenderShadowIntensity=0",
+		noShadowsDesc = "GlobalShadows + CastShadow + RenderShadowIntensity=0",
 		noPostFx = "Убрать пост-эффекты (+ FFlag)",
 		noPostFxDesc = "Отключает Bloom, Blur, SunRays, Clouds и проход PostFX",
 		lowLighting = "Упростить освещение (Voxel)",
@@ -200,17 +209,17 @@ local L = {
 		noParticles = "Убрать частицы и трейлы",
 		noParticlesDesc = "ParticleEmitter, Trail, Beam, Fire, Smoke, Sparkles",
 		simpleMaterials = "Простые материалы",
-		simpleMaterialsDesc = "SmoothPlastic + Reflectance = 0 на всех деталях",
+		simpleMaterialsDesc = "SmoothPlastic + Reflectance = 0 на деталях",
 		noTextures = "Убрать декали + мин. текстуры",
-		noTexturesDesc = "Скрывает Decal/Texture и снижает качество текстур движка",
+		noTexturesDesc = "Скрывает Decal/Texture и снижает качество мипмапов",
 		hideAccessories = "Скрыть аксессуары других игроков",
-		hideAccessoriesDesc = "Убирает тяжёлую 3D-одежду/аксессуары чужих персонажей",
+		hideAccessoriesDesc = "Скрывает тяжёлые 3D-аксессуары чужих персонажей",
 		noDynamicLights = "Убрать динамический свет",
 		noDynamicLightsDesc = "Отключает PointLight, SpotLight, SurfaceLight",
 		lowQuality = "Мин. качество рендера",
-		lowQualityDesc = "QualityLevel = 1 (сильно снижает нагрузку на GPU)",
+		lowQualityDesc = "QualityLevel = 1 (снижает нагрузку на GPU)",
 		watchNew = "Авто-оптимизация новых объектов",
-		watchNewDesc = "Пакетная обработка спавна без фризов",
+		watchNewDesc = "Ленивая пакетная обработка спавна без фризов",
 
 		hudTitle = "НАСТРОЙКИ ПЛАВАЮЩЕГО HUD",
 		showHud = "Показывать HUD-капсулу",
@@ -218,94 +227,103 @@ local L = {
 		hudExtra = "Подробный HUD (ms + пинг)",
 		hudExtraDesc = "Показывать время кадра и пинг рядом с FPS",
 		showGraph = "Живые графики в меню",
-		showGraphDesc = "Графики стабильности FPS и пинга",
+		showGraphDesc = "Отключи для минимальной нагрузки на UI",
 		uiAnim = "Плавные анимации меню",
-		uiAnimDesc = "Выключи для максимально слабого телефона",
+		uiAnimDesc = "Выключи для минимальной задержки отклика меню",
 		hudScale = "МАСШТАБ HUD",
 		resetHudPos = "Сбросить позицию HUD",
-		diagTitle = "ДИАГНОСТИКА УСТРОЙСТВА И СЕТИ",
-		tipMobile = "Совет: для самого низкого пинга используй «Найти лучший сервер» во вкладке «Пинг» (ближайший регион + высокий FPS сервера) и Wi-Fi 5 ГГц. Для 90/120 FPS проверь частоту экрана в настройках телефона.",
+		diagTitle = "ДИАГНОСТИКА API И ОГРАНИЧЕНИЯ",
+		tipMobile = "Примечание: OS CPU % и аппаратная задержка тачскрина/экрана недоступны в Roblox Luau. ВВОД→КАДР измеряет реальную задержку от события InputBegan до ближайшего RenderStepped.",
 		unloadBtn = "Выгрузить и восстановить всё",
 		unloadConfirm = "Нажми ещё раз для выгрузки",
-		statusUnlocked = "Активно",
-		statusStock = "Лимит 60",
-		statusNoApi = "Только оптимизация (нет setfpscap)",
-		toastCap = "Лимит FPS: %s",
+
+		statusConfirmed = "Подтверждено: %d FPS (цель %s) · %s",
+		statusPending = "Цель %s · измерено %d FPS (проверь 120 Гц / VSync)",
+		statusStock = "Лимит 60 · измерено %d FPS",
+		statusNoApi = "Нет setfpscap/setfflag (только оптимизация)",
+		toastCap = "Целевой лимит FPS: %s",
 		toastPreset = "Пресет: %s",
 		toastHudReset = "Позиция HUD сброшена",
-		toastAdaptive = "Авто-буст: включён пресет %s",
+		toastAdaptive = "Авто-буст: пресет %s",
 		toastRescan = "Сканирование карты...",
-		toastNetOn = "Оптимизация пинга включена",
-		toastNetOff = "Оптимизация пинга выключена",
-		toastMtu = "MTU: %s",
+		toastNetOn = "Сетевая оптимизация включена",
+		toastNetOff = "Сетевая оптимизация выключена",
 		toastFrm = "Качество FRM: %s",
+		toastBenchDone = "Замер %s завершён: %.1f FPS",
 		yes = "Да",
 		no = "Нет",
 	},
 	en = {
 		title = "UNICRASE FPS",
-		subtitle = "Mobile FPS & Ping Optimizer",
+		subtitle = "Max FPS · Ultra Low Latency",
 		tabFps = "FPS",
-		tabNet = "Ping",
+		tabNet = "Network",
 		tabBoost = "Graphics",
 		tabHud = "HUD",
 
 		masterUnlock = "FPS Unlocker",
 		masterUnlockDesc = "Removes 60 FPS cap via setfpscap & FFlags",
-		turboBtn = "Turbo Mode (Max FPS + Min Latency)",
-		turboActive = "Turbo mode enabled!",
-		targetTitle = "TARGET FPS CAP",
+		turboBtn = "120 FPS + Low Latency Preset (1 Tap)",
+		turboActive = "Applied: 120 FPS + Low Latency",
+		targetTitle = "TARGET FPS CAP (120 HZ RECOMMENDED)",
 		maxLabel = "MAX",
-		statFps = "FPS",
-		statMs = "FRAME ms",
+		statCurFps = "CUR FPS",
+		statAvgFps = "AVG FPS",
 		statLow = "1% LOW",
-		statPing = "PING ms",
+		statMs = "FRAME ms",
+		statJitterFt = "±MS / STUT",
+		statInput = "IN→FRAME",
+		statHb = "HB ms",
 		statRam = "RAM MB",
 		graphTitle = "LIVE FPS GRAPH",
 		autoReapply = "Auto Re-Apply Cap",
 		autoReapplyDesc = "Re-applies cap after app switch or resets",
 		adaptiveBoost = "Adaptive Auto-Boost",
-		adaptiveBoostDesc = "Steps up optimization during sustained FPS drops",
+		adaptiveBoostDesc = "Steps up optimization during sustained drops",
 		afkMode = "AFK Mode (Disable 3D Render)",
 		afkModeDesc = "Cuts GPU heat & battery drain near zero",
 		afkWakeTitle = "3D RENDERING PAUSED",
 		afkWakeSub = "Cooling saver active · Tap anywhere to resume",
 		afkWakeBtn = "Resume 3D Render",
 
-		netMaster = "Ping & Latency Optimizer",
-		netMasterDesc = "Cuts packet buffering, jitter & background traffic",
+		benchTitle = "A/B BENCHMARK (10s · MEASURED)",
+		benchBtnA = "Run A (Before)",
+		benchBtnB = "Run B (After)",
+		benchRunning = "Benchmarking: %ds...",
+		benchIdle = "Run A before tweaks and B after in the same scene",
+
+		netMaster = "Client Latency Optimization",
+		netMasterDesc = "Reduces local packet queueing & background traffic",
 		netStatPing = "PING ms",
 		netStatJitter = "JITTER",
-		netStatTotal = "LATENCY",
+		netStatSpikes = "SPIKES",
 		netStatIn = "IN KB/s",
 		netStatOut = "OUT KB/s",
-		netGraphTitle = "LIVE PING & STABILITY GRAPH",
-		netMtuTitle = "PACKET MTU (MOBILE / WI-FI)",
-		mtuAuto = "Auto",
-		netPacketDrain = "Instant Packet Processing",
-		netPacketDrainDesc = "Drains incoming packets every frame (less delay)",
+		netGraphTitle = "LIVE PING GRAPH (SEPARATE FROM FPS)",
+		netNote = "Roblox limitation: client code cannot alter ISP routing or fake Ping. Real Ping reduction comes from joining a closer server below or using stable 5GHz Wi-Fi.",
+		netPacketDrain = "Drain Incoming Packet Queue",
+		netPacketDrainDesc = "Raises per-frame packet processing budget (FFlag)",
 		netAntiTelem = "Disable Roblox Telemetry",
-		netAntiTelemDesc = "Stops background HTTP spikes that hurt ping",
-		netZeroLag = "Zero Replication Lag",
-		netZeroLagDesc = "Forces Network.IncomingReplicationLag = 0",
-		netFastRetrans = "Fast RakNet Recovery (Wi-Fi / 4G)",
-		netFastRetransDesc = "Faster recovery from mobile packet loss & drift",
-		serverFinderTitle = "LOWEST-PING SERVER FINDER",
+		netAntiTelemDesc = "Disables background telemetry HTTP bursts (FFlag)",
+		netZeroLag = "Zero Artificial Replication Lag",
+		netZeroLagDesc = "Keeps settings().Network.IncomingReplicationLag = 0",
+		serverFinderTitle = "LOWEST-PING SERVER FINDER (REAL PING)",
 		scanServersBtn = "Scan Best Servers",
 		hopBestBtn = "Hop to Best",
 		rejoinBtn = "Rejoin",
-		serverIdle = "Tap Scan to find the lowest-ping server for this game",
-		serverScanning = "Scanning public servers...",
-		serverNone = "No open servers found",
+		serverIdle = "On-demand only (no background HTTP polling)",
+		serverScanning = "Fetching public servers...",
+		serverCooldown = "Wait %ds before scanning again",
+		serverNone = "No suitable open servers found",
 		serverErr = "Server list unavailable (Roblox rate limit)",
-		serverFound = "Found %d servers · Best: %d ms",
+		serverFound = "Found: %d · Best: %d ms · %d server FPS",
 		serverJoin = "Join",
 		serverJoining = "Joining server (%d ms)...",
-		netBannerOk = "Network optimized · %d FFlags active",
-		netBannerNoFlag = "No-FFlag mode (IncomingReplicationLag)",
-		netBannerOff = "Network optimization disabled",
+		netBannerOk = "Client optimized · %d FFlags active",
+		netBannerNoFlag = "IncomingReplicationLag only (no setfflag)",
+		netBannerOff = "Client network optimization disabled",
 
-		presetsTitle = "OPTIMIZATION PRESETS",
+		presetsTitle = "GRAPHICS PRESETS",
 		pOff = "Off",
 		pBalanced = "Balanced",
 		pUltra = "Ultra",
@@ -327,17 +345,17 @@ local L = {
 		noParticles = "Disable Particles & Trails",
 		noParticlesDesc = "ParticleEmitter, Trail, Beam, Fire, Smoke, Sparkles",
 		simpleMaterials = "Simple Materials",
-		simpleMaterialsDesc = "SmoothPlastic + Reflectance = 0 on all parts",
+		simpleMaterialsDesc = "SmoothPlastic + Reflectance = 0 on parts",
 		noTextures = "Hide Decals + Low Textures",
-		noTexturesDesc = "Hides Decal/Texture & drops engine texture mipmaps",
+		noTexturesDesc = "Hides Decal/Texture & lowers engine texture mipmaps",
 		hideAccessories = "Hide Other Players' Accessories",
 		hideAccessoriesDesc = "Hides heavy 3D accessories on other characters",
 		noDynamicLights = "Disable Dynamic Lights",
 		noDynamicLightsDesc = "Disables PointLight, SpotLight, SurfaceLight",
 		lowQuality = "Min Render Quality",
-		lowQualityDesc = "QualityLevel = 1 (big mobile GPU relief)",
+		lowQualityDesc = "QualityLevel = 1 (reduces mobile GPU load)",
 		watchNew = "Auto-Optimize New Objects",
-		watchNewDesc = "Batched DescendantAdded hook with zero spikes",
+		watchNewDesc = "Lazy batched spawn hook with zero idle overhead",
 
 		hudTitle = "FLOATING HUD SETTINGS",
 		showHud = "Show Floating HUD Pill",
@@ -345,27 +363,29 @@ local L = {
 		hudExtra = "Detailed HUD (ms + ping)",
 		hudExtraDesc = "Show frame time and ping next to FPS",
 		showGraph = "Live Graphs in Menu",
-		showGraphDesc = "Real-time FPS and ping stability sparklines",
+		showGraphDesc = "Disable for minimum UI overhead",
 		uiAnim = "Smooth UI Animations",
-		uiAnimDesc = "Turn off on ultra-low-end phones",
+		uiAnimDesc = "Turn off for instant zero-delay UI response",
 		hudScale = "HUD SCALE",
 		resetHudPos = "Reset HUD Position",
-		diagTitle = "DEVICE & NETWORK DIAGNOSTICS",
-		tipMobile = "Tip: for the lowest real ping, use Scan Best Servers in the Ping tab (closest region + high server FPS) and 5GHz Wi-Fi. For 90/120 FPS, check your phone's display refresh rate.",
+		diagTitle = "API DIAGNOSTICS & LIMITATIONS",
+		tipMobile = "Note: OS CPU % and hardware touch/display scanout latency are not exposed by Roblox Luau. IN→FRAME measures real delay from InputBegan to the next RenderStepped.",
 		unloadBtn = "Unload & Restore Everything",
 		unloadConfirm = "Tap again to confirm unload",
-		statusUnlocked = "Active",
-		statusStock = "60 FPS Cap",
-		statusNoApi = "Optimizer only (no setfpscap)",
-		toastCap = "FPS Cap: %s",
+
+		statusConfirmed = "Confirmed: %d FPS (target %s) · %s",
+		statusPending = "Target %s · measured %d FPS (check 120Hz / VSync)",
+		statusStock = "60 FPS Cap · measured %d FPS",
+		statusNoApi = "No setfpscap/setfflag (graphics only)",
+		toastCap = "Target FPS Cap: %s",
 		toastPreset = "Preset: %s",
 		toastHudReset = "HUD position reset",
-		toastAdaptive = "Auto-Boost: switched to %s",
+		toastAdaptive = "Auto-Boost: %s",
 		toastRescan = "Scanning workspace...",
-		toastNetOn = "Ping optimizer enabled",
-		toastNetOff = "Ping optimizer disabled",
-		toastMtu = "MTU: %s",
+		toastNetOn = "Network optimization enabled",
+		toastNetOff = "Network optimization disabled",
 		toastFrm = "FRM Quality: %s",
+		toastBenchDone = "Run %s done: %.1f FPS",
 		yes = "Yes",
 		no = "No",
 	},
@@ -374,7 +394,7 @@ local L = {
 -- ============================================================================
 -- Конфигурация и сохранение
 -- ============================================================================
-local CONFIG_FILE = "unicrase_fps_mobile_v2.json"
+local CONFIG_FILE = "unicrase_fps_mobile_v21.json"
 
 local CFG = {
 	Enabled = true,
@@ -383,16 +403,12 @@ local CFG = {
 	AdaptiveBoost = false,
 	Preset = "balanced",
 
-	-- Сеть / Пинг
 	NetEnabled = true,
 	NetPacketDrain = true,
 	NetAntiTelemetry = true,
 	NetZeroReplicationLag = true,
-	NetFastRetransmit = true,
-	NetMtu = 1392, -- 0 = авто, 1392 (4G/Wi-Fi оптимум), 1280 (слабая мобильная сеть)
 
-	-- Графика
-	FrmLevel = 0, -- 0 = авто, 1/2/3/5 = ручной FRM
+	FrmLevel = 0,
 	NoShadows = true,
 	NoPostFx = true,
 	LowLighting = true,
@@ -405,7 +421,6 @@ local CFG = {
 	LowRenderQuality = true,
 	WatchNewObjects = true,
 
-	-- HUD
 	ShowHud = true,
 	HudExtra = true,
 	ShowGraph = true,
@@ -423,10 +438,10 @@ end
 
 local function loadConfig()
 	if not Env.canFile then return end
-	local okExists, exists = pcall(Env.isfile, CONFIG_FILE)
-	if not okExists or not exists then return end
-	local okRead, raw = pcall(Env.readfile, CONFIG_FILE)
-	if not okRead or type(raw) ~= "string" or #raw == 0 then return end
+	local okEx, exists = pcall(Env.isfile, CONFIG_FILE)
+	if not okEx or not exists then return end
+	local okRd, raw = pcall(Env.readfile, CONFIG_FILE)
+	if not okRd or type(raw) ~= "string" or #raw == 0 then return end
 	local okDec, data = pcall(HttpService.JSONDecode, HttpService, raw)
 	if not okDec or type(data) ~= "table" then return end
 	for k, v in pairs(data) do
@@ -434,9 +449,7 @@ local function loadConfig()
 			CFG[k] = v
 		end
 	end
-	if CFG.Lang ~= "ru" and CFG.Lang ~= "en" then
-		CFG.Lang = "ru"
-	end
+	if CFG.Lang ~= "ru" and CFG.Lang ~= "en" then CFG.Lang = "ru" end
 end
 
 local saveScheduled = false
@@ -452,13 +465,13 @@ end
 local function saveConfig()
 	if not Env.canFile or saveScheduled then return end
 	saveScheduled = true
-	task.delay(0.4, saveConfigNow)
+	task.delay(0.45, saveConfigNow)
 end
 
 loadConfig()
 
 -- ============================================================================
--- Общее состояние приложения и безопасный менеджер FFlags
+-- Общее состояние и менеджер FFlags (с точным откатом)
 -- ============================================================================
 local State = {
 	alive = true,
@@ -468,6 +481,7 @@ local State = {
 	workingUncapped = nil,
 	activeMethod = "none",
 	lastAppliedValue = nil,
+	capAppliedAt = 0,
 	activeNetFlags = 0,
 	activeGfxFlags = 0,
 	scanGen = 0,
@@ -476,8 +490,13 @@ local State = {
 	processedCount = 0,
 	adaptiveLowTime = 0,
 	serverScanning = false,
+	lastServerScan = 0,
 	servers = {},
 	conns = {},
+	serverConns = {},
+	camConn = nil,
+	dragMoveConn = nil,
+	dragEndConn = nil,
 }
 
 local function bind(signal, fn)
@@ -486,70 +505,56 @@ local function bind(signal, fn)
 	return c
 end
 
-local FFlagMgr = {
-	saved = {},
-	applied = {},
-}
+local FFlagMgr = {saved = {}, applied = {}}
 
 function FFlagMgr.set(name, value, defaultFallback)
 	if not Env.setfflag then return false end
+	local strVal = tostring(value)
+	if FFlagMgr.applied[name] == strVal then return true end
 	if FFlagMgr.saved[name] == nil then
 		if Env.getfflag then
 			local ok, old = pcall(Env.getfflag, name)
-			if ok and old ~= nil then
-				FFlagMgr.saved[name] = tostring(old)
-			else
-				FFlagMgr.saved[name] = defaultFallback
-			end
+			FFlagMgr.saved[name] = (ok and old ~= nil) and tostring(old) or defaultFallback
 		else
 			FFlagMgr.saved[name] = defaultFallback
 		end
 	end
-	local ok = pcall(Env.setfflag, name, tostring(value))
-	if ok then
-		FFlagMgr.applied[name] = tostring(value)
-	end
+	local ok = pcall(Env.setfflag, name, strVal)
+	if ok then FFlagMgr.applied[name] = strVal end
 	return ok
 end
 
 function FFlagMgr.reset(name)
-	if not Env.setfflag then return end
+	if not Env.setfflag or FFlagMgr.applied[name] == nil then return end
 	local orig = FFlagMgr.saved[name]
-	if orig ~= nil then
-		pcall(Env.setfflag, name, tostring(orig))
-	end
+	if orig ~= nil then pcall(Env.setfflag, name, tostring(orig)) end
 	FFlagMgr.applied[name] = nil
 end
 
 function FFlagMgr.resetAll()
 	if not Env.setfflag then return end
-	for name, orig in pairs(FFlagMgr.saved) do
-		if orig ~= nil then
-			pcall(Env.setfflag, name, tostring(orig))
-		end
+	for name in pairs(FFlagMgr.applied) do
+		local orig = FFlagMgr.saved[name]
+		if orig ~= nil then pcall(Env.setfflag, name, tostring(orig)) end
 	end
 	table.clear(FFlagMgr.applied)
 end
 
 -- ============================================================================
--- Ядро FPS Unlocker (setfpscap + getfpscap верификация + FFlags)
+-- Ядро FPS Unlocker (честная верификация без ложных статусов)
 -- ============================================================================
 local Unlocker = {}
 
 function Unlocker.readCap()
 	if not Env.getfpscap then return nil end
 	local ok, val = pcall(Env.getfpscap)
-	if ok and type(val) == "number" then
-		return val
-	end
-	return nil
+	return (ok and type(val) == "number") and val or nil
 end
 
 function Unlocker.apply()
 	if not State.alive then return end
 	local target = CFG.Enabled and CFG.TargetFps or 60
-	local usedCap = false
-	local usedFlag = false
+	local usedCap, usedFlag = false, false
 	local appliedNum = target
 
 	if Env.setfpscap then
@@ -595,33 +600,26 @@ function Unlocker.apply()
 		usedFlag = ok1 or ok2
 	end
 
-	if usedCap and usedFlag then
-		State.activeMethod = "setfpscap + fflag"
-	elseif usedCap then
-		State.activeMethod = "setfpscap"
-	elseif usedFlag then
-		State.activeMethod = "setfflag"
-	else
-		State.activeMethod = "none"
-	end
+	if usedCap and usedFlag then State.activeMethod = "setfpscap + fflag"
+	elseif usedCap then State.activeMethod = "setfpscap"
+	elseif usedFlag then State.activeMethod = "setfflag"
+	else State.activeMethod = "none" end
+
 	State.lastAppliedValue = appliedNum
+	State.capAppliedAt = os.clock()
 end
 
 function Unlocker.restore()
-	if Env.setfpscap then
-		pcall(Env.setfpscap, 60)
-	end
+	if Env.setfpscap then pcall(Env.setfpscap, 60) end
 	FFlagMgr.reset("TaskSchedulerTargetFps")
 	FFlagMgr.reset("DFIntTaskSchedulerTargetFps")
 	FFlagMgr.reset("FFlagTaskSchedulerLimitTargetFpsTo2402")
 end
 
 -- ============================================================================
--- Оптимизатор пинга, задержки сети и поиск лучшего сервера (NetOpt)
+-- Клиентская сетевая оптимизация + Поиск ближайшего сервера (без вмешательства в протокол)
 -- ============================================================================
-local NetOpt = {
-	origReplLag = nil,
-}
+local NetOpt = {origReplLag = nil}
 
 local TELEMETRY_FLAGS = {
 	"DFFlagDebugDisableTelemetryEphemeralCounter",
@@ -633,6 +631,10 @@ local TELEMETRY_FLAGS = {
 	"DFFlagDebugDisableTelemetryV2Stat",
 }
 
+local function setReplLag(val)
+	Env.networkSettings.IncomingReplicationLag = val
+end
+
 function NetOpt.apply()
 	local count = 0
 
@@ -641,31 +643,27 @@ function NetOpt.apply()
 			local ok, v = pcall(function() return Env.networkSettings.IncomingReplicationLag end)
 			if ok and type(v) == "number" then NetOpt.origReplLag = v end
 		end
-		pcall(function()
-			if CFG.NetEnabled and CFG.NetZeroReplicationLag then
-				Env.networkSettings.IncomingReplicationLag = 0
-			elseif NetOpt.origReplLag ~= nil then
-				Env.networkSettings.IncomingReplicationLag = NetOpt.origReplLag
-			end
-		end)
+		if CFG.NetEnabled and CFG.NetZeroReplicationLag then
+			pcall(setReplLag, 0)
+		elseif NetOpt.origReplLag ~= nil then
+			pcall(setReplLag, NetOpt.origReplLag)
+		end
 	end
 
-	-- 1. Мгновенная обработка пакетов без накопления очереди между кадрами
+	-- Локальный бюджет разбора входящих пакетов за кадр (не изменяет сетевой протокол и маршрут)
 	if CFG.NetEnabled and CFG.NetPacketDrain then
 		if FFlagMgr.set("DFIntMaxProcessPacketsStepsPerCyclic", "5000", "500") then count += 1 end
 		if FFlagMgr.set("DFIntMaxProcessPacketsStepsAccumulated", "0", "1") then count += 1 end
 		if FFlagMgr.set("DFIntMaxProcessPacketsJobScaling", "10000", "200") then count += 1 end
 		if FFlagMgr.set("DFIntClientPacketMaxDelayMs", "1", "20") then count += 1 end
-		if FFlagMgr.set("DFIntLargePacketQueueSizeCutoffMB", "1000", "100") then count += 1 end
 	else
 		FFlagMgr.reset("DFIntMaxProcessPacketsStepsPerCyclic")
 		FFlagMgr.reset("DFIntMaxProcessPacketsStepsAccumulated")
 		FFlagMgr.reset("DFIntMaxProcessPacketsJobScaling")
 		FFlagMgr.reset("DFIntClientPacketMaxDelayMs")
-		FFlagMgr.reset("DFIntLargePacketQueueSizeCutoffMB")
 	end
 
-	-- 2. Отключение фоновой телеметрии Roblox (убирает всплески исходящего трафика)
+	-- Отключение фоновых HTTP-запросов телеметрии клиента
 	if CFG.NetEnabled and CFG.NetAntiTelemetry then
 		for i = 1, #TELEMETRY_FLAGS do
 			if FFlagMgr.set(TELEMETRY_FLAGS[i], "True", "False") then count += 1 end
@@ -674,26 +672,6 @@ function NetOpt.apply()
 		for i = 1, #TELEMETRY_FLAGS do
 			FFlagMgr.reset(TELEMETRY_FLAGS[i])
 		end
-	end
-
-	-- 3. Быстрое восстановление RakNet при джиттере / потерях на 4G и Wi-Fi
-	if CFG.NetEnabled and CFG.NetFastRetransmit then
-		if FFlagMgr.set("DFIntRakNetResendRttMultiple", "1", "2") then count += 1 end
-		if FFlagMgr.set("DFIntRaknetBandwidthPingSendEveryXSeconds", "1", "5") then count += 1 end
-		if FFlagMgr.set("DFIntRakNetClockDriftAdjustmentPerPingMillisecond", "100", "40") then count += 1 end
-		if FFlagMgr.set("DFFlagRakNetUseSlidingWindow4", "True", "False") then count += 1 end
-	else
-		FFlagMgr.reset("DFIntRakNetResendRttMultiple")
-		FFlagMgr.reset("DFIntRaknetBandwidthPingSendEveryXSeconds")
-		FFlagMgr.reset("DFIntRakNetClockDriftAdjustmentPerPingMillisecond")
-		FFlagMgr.reset("DFFlagRakNetUseSlidingWindow4")
-	end
-
-	-- 4. Оптимальный MTU для мобильной сети (убирает фрагментацию пакетов)
-	if CFG.NetEnabled and CFG.NetMtu > 0 then
-		if FFlagMgr.set("DFIntConnectionMTUSize", tostring(CFG.NetMtu), "1492") then count += 1 end
-	else
-		FFlagMgr.reset("DFIntConnectionMTUSize")
 	end
 
 	State.activeNetFlags = count
@@ -718,9 +696,7 @@ local function httpGetJson(url)
 			local body = res.Body or res.body
 			if code == 200 and type(body) == "string" then
 				local okDec, data = pcall(HttpService.JSONDecode, HttpService, body)
-				if okDec and type(data) == "table" then
-					return data, nil
-				end
+				if okDec and type(data) == "table" then return data, nil end
 			end
 			return nil, code
 		end
@@ -728,16 +704,21 @@ local function httpGetJson(url)
 	local ok2, body2 = pcall(function() return game:HttpGet(url) end)
 	if ok2 and type(body2) == "string" then
 		local okDec, data = pcall(HttpService.JSONDecode, HttpService, body2)
-		if okDec and type(data) == "table" then
-			return data, nil
-		end
+		if okDec and type(data) == "table" then return data, nil end
 	end
 	return nil, "http_fail"
 end
 
 function NetOpt.scanBestServers(onDone)
 	if State.serverScanning then return end
+	local now = os.clock()
+	local cd = 10 - (now - State.lastServerScan)
+	if State.lastServerScan > 0 and cd > 0 then
+		if onDone then onDone(State.servers, "cooldown", math.ceil(cd)) end
+		return
+	end
 	State.serverScanning = true
+	State.lastServerScan = now
 	task.spawn(function()
 		local url = string.format(
 			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
@@ -754,7 +735,6 @@ function NetOpt.scanBestServers(onDone)
 					local ping = tonumber(s.ping)
 					local sfps = tonumber(s.fps) or 60
 					if maxP > 0 and playing < maxP and ping and ping > 0 then
-						-- Оценка качества: минимальный пинг + штраф за тормозящий сервер (<50 FPS)
 						local score = ping + math.max(0, 58 - sfps) * 3
 						list[#list + 1] = {
 							id = s.id,
@@ -774,31 +754,25 @@ function NetOpt.scanBestServers(onDone)
 		end
 		State.servers = list
 		State.serverScanning = false
-		if State.alive and onDone then
-			onDone(list, err)
-		end
+		if State.alive and onDone then onDone(list, err, 0) end
 	end)
 end
 
 function NetOpt.joinServer(jobId)
 	if not jobId then return end
-	pcall(function()
-		TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer)
-	end)
+	pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, jobId, LocalPlayer)
 end
 
 function NetOpt.rejoin()
-	pcall(function()
-		if #Players:GetPlayers() <= 1 then
-			TeleportService:Teleport(game.PlaceId, LocalPlayer)
-		else
-			TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-		end
-	end)
+	if #Players:GetPlayers() <= 1 then
+		pcall(TeleportService.Teleport, TeleportService, game.PlaceId, LocalPlayer)
+	else
+		pcall(TeleportService.TeleportToPlaceInstance, TeleportService, game.PlaceId, game.JobId, LocalPlayer)
+	end
 end
 
 -- ============================================================================
--- Обратимый пакетный оптимизатор графики (Zero-Freeze + Engine FFlags)
+-- Обратимый пакетный оптимизатор графики (Ленивые события = 0 нагрузки в простое)
 -- ============================================================================
 local Boost = {}
 local Orig = {
@@ -817,12 +791,15 @@ local Orig = {
 local pendingQueue = {}
 local pendingHead = 1
 local pendingTail = 0
+local queueHbConn = nil
+local wsAddedConn = nil
+local lightAddedConn = nil
 local onScanStatusChanged = nil
+local cachedLocalChar = LocalPlayer.Character
 
 local function setHidden(inst, prop, val)
 	if Env.sethiddenproperty then
-		local ok = pcall(Env.sethiddenproperty, inst, prop, val)
-		if ok then return true end
+		if pcall(Env.sethiddenproperty, inst, prop, val) then return true end
 	end
 	return pcall(function() inst[prop] = val end)
 end
@@ -833,8 +810,7 @@ local function getHidden(inst, prop)
 		if ok then return v end
 	end
 	local ok, v = pcall(function() return inst[prop] end)
-	if ok then return v end
-	return nil
+	return ok and v or nil
 end
 
 local function captureGlobals()
@@ -863,21 +839,15 @@ local function captureGlobals()
 	end
 end
 
+-- Быстрая проверка O(1) вместо подъёма по всей иерархии карты
 local function isOtherPlayerAccessoryPart(inst)
-	local p = inst.Parent
-	while p and p ~= workspace do
-		if p:IsA("Accessory") then
-			local char = p.Parent
-			if char and char:IsA("Model") and char ~= LocalPlayer.Character then
-				if Players:GetPlayerFromCharacter(char) ~= nil then
-					return true
-				end
-			end
-			return false
-		end
-		p = p.Parent
-	end
-	return false
+	local p1 = inst.Parent
+	if not p1 then return false end
+	local acc = p1:IsA("Accessory") and p1 or (p1.Parent and p1.Parent:IsA("Accessory") and p1.Parent) or nil
+	if not acc then return false end
+	local char = acc.Parent
+	if not char or char == cachedLocalChar then return false end
+	return Players:GetPlayerFromCharacter(char) ~= nil
 end
 
 local function processInstance(inst)
@@ -885,8 +855,6 @@ local function processInstance(inst)
 
 	if inst:IsA("BasePart") then
 		local changed = false
-
-		-- Аксессуары других игроков (опционально)
 		if CFG.HideAccessories and isOtherPlayerAccessoryPart(inst) then
 			if Orig.accParts[inst] == nil then
 				Orig.accParts[inst] = inst.LocalTransparencyModifier
@@ -896,7 +864,7 @@ local function processInstance(inst)
 			end
 			changed = true
 		elseif Orig.accParts[inst] ~= nil then
-			pcall(function() inst.LocalTransparencyModifier = Orig.accParts[inst] end)
+			inst.LocalTransparencyModifier = Orig.accParts[inst]
 			Orig.accParts[inst] = nil
 			changed = true
 		end
@@ -904,25 +872,17 @@ local function processInstance(inst)
 		if CFG.NoShadows or CFG.SimpleMaterials then
 			local o = Orig.parts[inst]
 			if not o then
-				o = {
-					cs = inst.CastShadow,
-					mat = inst.Material,
-					ref = inst.Reflectance,
-				}
+				o = {cs = inst.CastShadow, mat = inst.Material, ref = inst.Reflectance}
 				Orig.parts[inst] = o
 			end
 			if CFG.NoShadows then
 				if inst.CastShadow then inst.CastShadow = false end
-			else
-				if inst.CastShadow ~= o.cs then inst.CastShadow = o.cs end
+			elseif inst.CastShadow ~= o.cs then
+				inst.CastShadow = o.cs
 			end
 			if CFG.SimpleMaterials then
-				if inst.Material ~= Enum.Material.SmoothPlastic then
-					inst.Material = Enum.Material.SmoothPlastic
-				end
-				if inst.Reflectance ~= 0 then
-					inst.Reflectance = 0
-				end
+				if inst.Material ~= Enum.Material.SmoothPlastic then inst.Material = Enum.Material.SmoothPlastic end
+				if inst.Reflectance ~= 0 then inst.Reflectance = 0 end
 			else
 				if inst.Material ~= o.mat then inst.Material = o.mat end
 				if inst.Reflectance ~= o.ref then inst.Reflectance = o.ref end
@@ -930,11 +890,9 @@ local function processInstance(inst)
 			return true
 		elseif Orig.parts[inst] then
 			local o = Orig.parts[inst]
-			pcall(function()
-				inst.CastShadow = o.cs
-				inst.Material = o.mat
-				inst.Reflectance = o.ref
-			end)
+			inst.CastShadow = o.cs
+			inst.Material = o.mat
+			inst.Reflectance = o.ref
 			Orig.parts[inst] = nil
 			return true
 		end
@@ -948,7 +906,7 @@ local function processInstance(inst)
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.fx[inst] ~= nil then
-			pcall(function() inst.Enabled = Orig.fx[inst] end)
+			inst.Enabled = Orig.fx[inst]
 			Orig.fx[inst] = nil
 			return true
 		end
@@ -961,7 +919,7 @@ local function processInstance(inst)
 			if inst.Transparency ~= 1 then inst.Transparency = 1 end
 			return true
 		elseif Orig.decals[inst] ~= nil then
-			pcall(function() inst.Transparency = Orig.decals[inst] end)
+			inst.Transparency = Orig.decals[inst]
 			Orig.decals[inst] = nil
 			return true
 		end
@@ -974,7 +932,7 @@ local function processInstance(inst)
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.lights[inst] ~= nil then
-			pcall(function() inst.Enabled = Orig.lights[inst] end)
+			inst.Enabled = Orig.lights[inst]
 			Orig.lights[inst] = nil
 			return true
 		end
@@ -987,7 +945,7 @@ local function processInstance(inst)
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.postFx[inst] ~= nil then
-			pcall(function() inst.Enabled = Orig.postFx[inst] end)
+			inst.Enabled = Orig.postFx[inst]
 			Orig.postFx[inst] = nil
 			return true
 		end
@@ -1005,11 +963,9 @@ local function processInstance(inst)
 			return true
 		elseif Orig.atmo[inst] then
 			local o = Orig.atmo[inst]
-			pcall(function()
-				inst.Density = o.Density
-				inst.Glare = o.Glare
-				inst.Haze = o.Haze
-			end)
+			inst.Density = o.Density
+			inst.Glare = o.Glare
+			inst.Haze = o.Haze
 			Orig.atmo[inst] = nil
 			return true
 		end
@@ -1019,29 +975,99 @@ local function processInstance(inst)
 	return false
 end
 
+local function drainPendingQueue()
+	if not State.alive or pendingHead > pendingTail then
+		if queueHbConn then
+			queueHbConn:Disconnect()
+			queueHbConn = nil
+		end
+		pendingHead, pendingTail = 1, 0
+		return
+	end
+	cachedLocalChar = LocalPlayer.Character
+	local t0 = os.clock()
+	local count = 0
+	while pendingHead <= pendingTail and count < 48 do
+		local inst = pendingQueue[pendingHead]
+		pendingQueue[pendingHead] = nil
+		pendingHead += 1
+		if inst and inst.Parent then pcall(processInstance, inst) end
+		count += 1
+		if (count % 12 == 0) and (os.clock() - t0 > 0.0018) then break end
+	end
+	if pendingHead > pendingTail then
+		pendingHead, pendingTail = 1, 0
+		if queueHbConn then
+			queueHbConn:Disconnect()
+			queueHbConn = nil
+		end
+	end
+end
+
+local function isRelevantSpawn(inst)
+	if (CFG.NoShadows or CFG.SimpleMaterials or CFG.HideAccessories) and inst:IsA("BasePart") then return true end
+	if CFG.NoParticles and (inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam")
+		or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles")) then return true end
+	if CFG.NoTextures and (inst:IsA("Decal") or inst:IsA("Texture")) then return true end
+	if CFG.NoDynamicLights and (inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")) then return true end
+	return false
+end
+
+function Boost.syncWatchers()
+	local needWs = State.alive and CFG.WatchNewObjects and (
+		CFG.NoShadows or CFG.NoParticles or CFG.SimpleMaterials
+		or CFG.NoTextures or CFG.HideAccessories or CFG.NoDynamicLights
+	)
+	if needWs and not wsAddedConn then
+		wsAddedConn = workspace.DescendantAdded:Connect(function(inst)
+			if not State.alive or not isRelevantSpawn(inst) then return end
+			if (pendingTail - pendingHead) > 3000 then return end
+			pendingTail += 1
+			pendingQueue[pendingTail] = inst
+			if not queueHbConn then
+				queueHbConn = RunService.Heartbeat:Connect(drainPendingQueue)
+			end
+		end)
+	elseif not needWs and wsAddedConn then
+		wsAddedConn:Disconnect()
+		wsAddedConn = nil
+	end
+
+	local needLight = State.alive and CFG.NoPostFx
+	if needLight and not lightAddedConn then
+		lightAddedConn = Lighting.DescendantAdded:Connect(function(inst)
+			if not State.alive or not CFG.NoPostFx then return end
+			if inst:IsA("PostEffect") or inst:IsA("Atmosphere") or inst:IsA("Clouds") then
+				task.defer(function()
+					if State.alive and CFG.NoPostFx then pcall(processInstance, inst) end
+				end)
+			end
+		end)
+	elseif not needLight and lightAddedConn then
+		lightAddedConn:Disconnect()
+		lightAddedConn = nil
+	end
+end
+
 function Boost.applyGlobals()
 	captureGlobals()
 
 	local gCount = 0
-	-- Движковые FFlags графики (работают напрямую в C++ рендере)
 	if CFG.NoShadows then
 		if FFlagMgr.set("FIntRenderShadowIntensity", "0", "75") then gCount += 1 end
 	else
 		FFlagMgr.reset("FIntRenderShadowIntensity")
 	end
-
 	if CFG.NoPostFx then
 		if FFlagMgr.set("FFlagDisablePostFx", "True", "False") then gCount += 1 end
 	else
 		FFlagMgr.reset("FFlagDisablePostFx")
 	end
-
 	if CFG.NoGrassWater then
 		if FFlagMgr.set("FFlagGlobalWindRendering", "False", "True") then gCount += 1 end
 	else
 		FFlagMgr.reset("FFlagGlobalWindRendering")
 	end
-
 	if CFG.NoTextures then
 		if FFlagMgr.set("DFFlagTextureQualityOverrideEnabled", "True", "False") then gCount += 1 end
 		if FFlagMgr.set("DFIntTextureQualityOverride", "0", "3") then gCount += 1 end
@@ -1058,7 +1084,6 @@ function Boost.applyGlobals()
 	end
 	State.activeGfxFlags = gCount
 
-	-- Lighting
 	if Orig.lighting then
 		pcall(function()
 			if CFG.NoShadows then
@@ -1082,7 +1107,6 @@ function Boost.applyGlobals()
 		end)
 	end
 
-	-- PostFX в Lighting и Camera
 	for _, d in ipairs(Lighting:GetDescendants()) do
 		if d:IsA("PostEffect") or d:IsA("Atmosphere") or d:IsA("Clouds") then
 			pcall(processInstance, d)
@@ -1091,13 +1115,10 @@ function Boost.applyGlobals()
 	local cam = workspace.CurrentCamera
 	if cam then
 		for _, d in ipairs(cam:GetDescendants()) do
-			if d:IsA("PostEffect") then
-				pcall(processInstance, d)
-			end
+			if d:IsA("PostEffect") then pcall(processInstance, d) end
 		end
 	end
 
-	-- Terrain (трава и вода)
 	local terr = workspace:FindFirstChildOfClass("Terrain")
 	if terr and Orig.terrain then
 		pcall(function()
@@ -1118,22 +1139,17 @@ function Boost.applyGlobals()
 			end
 		end)
 		for _, d in ipairs(terr:GetChildren()) do
-			if d:IsA("Clouds") then
-				pcall(processInstance, d)
-			end
+			if d:IsA("Clouds") then pcall(processInstance, d) end
 		end
 	end
 
-	-- Rendering QualityLevel
 	if Env.rendering and Orig.quality ~= nil then
 		pcall(function()
-			if CFG.LowRenderQuality then
-				Env.rendering.QualityLevel = Enum.QualityLevel.Level01
-			else
-				Env.rendering.QualityLevel = Orig.quality
-			end
+			Env.rendering.QualityLevel = CFG.LowRenderQuality and Enum.QualityLevel.Level01 or Orig.quality
 		end)
 	end
+
+	Boost.syncWatchers()
 end
 
 function Boost.applyAll()
@@ -1168,21 +1184,21 @@ function Boost.applyAll()
 
 		while idx <= total do
 			if not State.alive or State.scanGen ~= myGen then return end
+			cachedLocalChar = LocalPlayer.Character
 			local t0 = os.clock()
-			local batchEnd = math.min(total, idx + 280)
+			local batchEnd = math.min(total, idx + 240)
 			for i = idx, batchEnd do
 				local ok, changed = pcall(processInstance, items[i])
 				if ok and changed then touched += 1 end
-				if (i % 40 == 0) and (os.clock() - t0 > 0.0035) then
+				if (i % 32 == 0) and (os.clock() - t0 > 0.0028) then
 					batchEnd = i
 					break
 				end
 			end
 			idx = batchEnd + 1
-			local pct = total > 0 and math.floor((idx - 1) * 100 / total) or 100
-			State.scanProgress = math.min(100, pct)
+			State.scanProgress = math.min(100, total > 0 and math.floor((idx - 1) * 100 / total) or 100)
 			local now = os.clock()
-			if onScanStatusChanged and (now - lastNotify > 0.15) then
+			if onScanStatusChanged and (now - lastNotify > 0.18) then
 				lastNotify = now
 				onScanStatusChanged()
 			end
@@ -1198,9 +1214,26 @@ function Boost.applyAll()
 	end)
 end
 
+local function restorePart(part, o)
+	part.CastShadow = o.cs
+	part.Material = o.mat
+	part.Reflectance = o.ref
+end
+local function setProp(inst, prop, val)
+	inst[prop] = val
+end
+local function restoreAtmo(at, o)
+	at.Density = o.Density
+	at.Glare = o.Glare
+	at.Haze = o.Haze
+end
+
 function Boost.restoreAll()
 	State.scanGen += 1
 	State.scanning = false
+	if queueHbConn then queueHbConn:Disconnect(); queueHbConn = nil end
+	if wsAddedConn then wsAddedConn:Disconnect(); wsAddedConn = nil end
+	if lightAddedConn then lightAddedConn:Disconnect(); lightAddedConn = nil end
 	table.clear(pendingQueue)
 	pendingHead, pendingTail = 1, 0
 
@@ -1219,59 +1252,31 @@ function Boost.restoreAll()
 	Boost.applyGlobals()
 
 	for part, o in pairs(Orig.parts) do
-		if part and part.Parent then
-			pcall(function()
-				part.CastShadow = o.cs
-				part.Material = o.mat
-				part.Reflectance = o.ref
-			end)
-		end
+		if part and part.Parent then pcall(restorePart, part, o) end
 	end
 	table.clear(Orig.parts)
-
 	for part, m in pairs(Orig.accParts) do
-		if part and part.Parent then
-			pcall(function() part.LocalTransparencyModifier = m end)
-		end
+		if part and part.Parent then pcall(setProp, part, "LocalTransparencyModifier", m) end
 	end
 	table.clear(Orig.accParts)
-
 	for dec, t in pairs(Orig.decals) do
-		if dec and dec.Parent then
-			pcall(function() dec.Transparency = t end)
-		end
+		if dec and dec.Parent then pcall(setProp, dec, "Transparency", t) end
 	end
 	table.clear(Orig.decals)
-
 	for fx, en in pairs(Orig.fx) do
-		if fx and fx.Parent then
-			pcall(function() fx.Enabled = en end)
-		end
+		if fx and fx.Parent then pcall(setProp, fx, "Enabled", en) end
 	end
 	table.clear(Orig.fx)
-
 	for lt, en in pairs(Orig.lights) do
-		if lt and lt.Parent then
-			pcall(function() lt.Enabled = en end)
-		end
+		if lt and lt.Parent then pcall(setProp, lt, "Enabled", en) end
 	end
 	table.clear(Orig.lights)
-
 	for fx, en in pairs(Orig.postFx) do
-		if fx and fx.Parent then
-			pcall(function() fx.Enabled = en end)
-		end
+		if fx and fx.Parent then pcall(setProp, fx, "Enabled", en) end
 	end
 	table.clear(Orig.postFx)
-
 	for at, o in pairs(Orig.atmo) do
-		if at and at.Parent then
-			pcall(function()
-				at.Density = o.Density
-				at.Glare = o.Glare
-				at.Haze = o.Haze
-			end)
-		end
+		if at and at.Parent then pcall(restoreAtmo, at, o) end
 	end
 	table.clear(Orig.atmo)
 end
@@ -1303,54 +1308,15 @@ function Boost.applyPreset(name)
 	local p = PRESETS[name]
 	if not p then return end
 	CFG.Preset = name
-	for k, v in pairs(p) do
-		CFG[k] = v
-	end
+	for k, v in pairs(p) do CFG[k] = v end
 	saveConfig()
 	Boost.applyAll()
 end
 
-bind(workspace.DescendantAdded, function(inst)
-	if not State.alive or not CFG.WatchNewObjects then return end
-	if not (CFG.NoShadows or CFG.NoParticles or CFG.SimpleMaterials or CFG.NoTextures or CFG.HideAccessories or CFG.NoDynamicLights) then
-		return
-	end
-	if (pendingTail - pendingHead) > 4000 then return end
-	pendingTail += 1
-	pendingQueue[pendingTail] = inst
-end)
-
-bind(Lighting.DescendantAdded, function(inst)
-	if not State.alive or not CFG.NoPostFx then return end
-	if inst:IsA("PostEffect") or inst:IsA("Atmosphere") or inst:IsA("Clouds") then
-		task.defer(function()
-			if State.alive and CFG.NoPostFx then pcall(processInstance, inst) end
-		end)
-	end
-end)
-
-bind(RunService.Heartbeat, function()
-	if not State.alive or pendingHead > pendingTail then return end
-	local t0 = os.clock()
-	local count = 0
-	while pendingHead <= pendingTail and count < 60 do
-		local inst = pendingQueue[pendingHead]
-		pendingQueue[pendingHead] = nil
-		pendingHead += 1
-		if inst and inst.Parent then pcall(processInstance, inst) end
-		count += 1
-		if (count % 15 == 0) and (os.clock() - t0 > 0.002) then break end
-	end
-	if pendingHead > pendingTail then
-		pendingHead = 1
-		pendingTail = 0
-	end
-end)
-
 -- ============================================================================
--- Точная телеметрия FPS + Сеть (Пинг, Джиттер, Трафик, RAM) — Zero-Alloc
+-- Точная телеметрия (Zero-Alloc в RenderStepped) + A/B Бенчмарк
 -- ============================================================================
-local BUF_SIZE = 120
+local BUF_SIZE = 180
 local GRAPH_POINTS = 36
 
 local Metrics = {
@@ -1363,108 +1329,244 @@ local Metrics = {
 	histIdx = 0,
 	pingHistFilled = 0,
 
-	fps = 60,
-	frameMs = 16.7,
+	curFps = 60,
+	avgFps = 60,
 	low1Fps = 60,
 	minFps = 60,
 	maxFps = 60,
+	frameMs = 16.7,
+	frameStdMs = 0,
+	stutters = 0,
 
+	-- Реальная задержка от InputBegan до ближайшего RenderStepped (мс)
+	pendingInputClock = nil,
+	inputToFrameMs = nil,
+
+	-- Сеть (полностью отделена от FPS и FrameTime)
 	pingMs = 0,
 	prevPing = nil,
 	jitterMs = 0,
+	pingSpikes = 0,
 	minPing = 0,
 	maxPing = 0,
 	recvKbps = 0,
 	sendKbps = 0,
+
+	-- Память и Heartbeat (реальные API Stats)
 	ramMb = 0,
+	hbMs = nil,
 }
 
+local Bench = {
+	active = false,
+	slot = nil,
+	endClock = 0,
+	frames = 0,
+	sumDt = 0,
+	sumDtSq = 0,
+	minDt = 1,
+	maxDt = 0,
+	worst1 = 0,
+	worst2 = 0,
+	worst3 = 0,
+	stutters = 0,
+	pingSum = 0,
+	pingCount = 0,
+	maxRam = 0,
+	runA = nil,
+	runB = nil,
+	onUpdate = nil,
+}
+
+local function getPingItemVal()
+	return Env.dataPingItem:GetValue()
+end
+local function getNetPingFallback()
+	return LocalPlayer:GetNetworkPing() * 1000
+end
+local function getTotalMemMb()
+	return Stats:GetTotalMemoryUsageMb()
+end
+local function getHbTimeMs()
+	return Stats.HeartbeatTimeMs
+end
+
 local function readPingMs()
-	local ok, val = pcall(function()
-		local item = Stats.Network.ServerStatsItem["Data Ping"]
-		if item then return item:GetValue() end
-		return nil
-	end)
-	if ok and type(val) == "number" and val >= 0 then return val end
-	local ok2, np = pcall(function() return LocalPlayer:GetNetworkPing() * 1000 end)
-	if ok2 and type(np) == "number" and np >= 0 then return np end
-	return 0
+	if Env.dataPingItem then
+		local ok, v = pcall(getPingItemVal)
+		if ok and type(v) == "number" and v >= 0 then return v end
+	end
+	local ok2, np = pcall(getNetPingFallback)
+	return (ok2 and type(np) == "number" and np >= 0) and np or 0
 end
 
 local function readNetTraffic()
-	local r, s = 0, 0
-	pcall(function()
-		r = Stats.DataReceiveKbps or 0
-		s = Stats.DataSendKbps or 0
-	end)
-	return r, s
+	local r, s = Stats.DataReceiveKbps, Stats.DataSendKbps
+	return (type(r) == "number" and r or 0), (type(s) == "number" and s or 0)
 end
 
-local function readRamMb()
-	local ok, mb = pcall(function() return Stats:GetTotalMemoryUsageMb() end)
-	return (ok and type(mb) == "number" and mb >= 0) and mb or 0
-end
+-- Лёгкая отметка времени начала касания (НЕ InputChanged — 0 нагрузки при движении камеры!)
+bind(UserInputService.InputBegan, function(input)
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Keyboard then
+		Metrics.pendingInputClock = os.clock()
+	end
+end)
 
+-- Сбор dt каждый кадр: минимум операций, 0 аллокаций
 bind(RunService.RenderStepped, function(dt)
 	if not State.alive then return end
+	if Metrics.pendingInputClock ~= nil then
+		local lat = (os.clock() - Metrics.pendingInputClock) * 1000
+		Metrics.pendingInputClock = nil
+		if lat >= 0 and lat < 250 then
+			Metrics.inputToFrameMs = Metrics.inputToFrameMs and (Metrics.inputToFrameMs * 0.7 + lat * 0.3) or lat
+		end
+	end
 	if dt <= 0.0001 or dt > 1 then return end
+
 	local idx = (Metrics.ringIdx % BUF_SIZE) + 1
 	Metrics.ring[idx] = dt
 	Metrics.ringIdx = idx
-	if Metrics.ringFilled < BUF_SIZE then
-		Metrics.ringFilled += 1
+	if Metrics.ringFilled < BUF_SIZE then Metrics.ringFilled += 1 end
+
+	if Bench.active then
+		Bench.frames += 1
+		Bench.sumDt += dt
+		Bench.sumDtSq += dt * dt
+		if dt < Bench.minDt then Bench.minDt = dt end
+		if dt > Bench.maxDt then Bench.maxDt = dt end
+		if dt > Bench.worst1 then
+			Bench.worst3, Bench.worst2, Bench.worst1 = Bench.worst2, Bench.worst1, dt
+		elseif dt > Bench.worst2 then
+			Bench.worst3, Bench.worst2 = Bench.worst2, dt
+		elseif dt > Bench.worst3 then
+			Bench.worst3 = dt
+		end
+		if dt > 0.025 then Bench.stutters += 1 end
 	end
 end)
+
+function Bench.start(slot)
+	if Bench.active then return end
+	Bench.active = true
+	Bench.slot = slot
+	Bench.endClock = os.clock() + 10.0
+	Bench.frames, Bench.sumDt, Bench.sumDtSq = 0, 0, 0
+	Bench.minDt, Bench.maxDt = 1, 0
+	Bench.worst1, Bench.worst2, Bench.worst3 = 0, 0, 0
+	Bench.stutters, Bench.pingSum, Bench.pingCount, Bench.maxRam = 0, 0, 0, 0
+	if Bench.onUpdate then Bench.onUpdate() end
+end
+
+local function finishBench()
+	Bench.active = false
+	local n = math.max(Bench.frames, 1)
+	local avgDt = Bench.sumDt / n
+	local var = math.max(0, (Bench.sumDtSq / n) - avgDt * avgDt)
+	local lowDt = (n >= 100 and Bench.worst3 > 0) and Bench.worst3
+		or (n >= 30 and Bench.worst2 > 0) and Bench.worst2
+		or math.max(Bench.worst1, avgDt)
+
+	local res = {
+		avgFps = 1 / math.max(avgDt, 1e-4),
+		minFps = 1 / math.max(Bench.maxDt, 1e-4),
+		maxFps = 1 / math.max(Bench.minDt, 1e-4),
+		low1Fps = 1 / math.max(lowDt, 1e-4),
+		avgMs = avgDt * 1000,
+		stdMs = math.sqrt(var) * 1000,
+		stutters = Bench.stutters,
+		avgPing = Bench.pingCount > 0 and (Bench.pingSum / Bench.pingCount) or 0,
+		maxRam = Bench.maxRam,
+	}
+	if Bench.slot == "A" then Bench.runA = res else Bench.runB = res end
+	if Bench.onUpdate then Bench.onUpdate(res) end
+end
 
 local function recomputeMetrics()
 	local n = Metrics.ringFilled
 	if n > 0 then
-		local sumDt, cnt = 0, 0
+		-- Текущий FPS (короткое окно ~0.25с)
+		local sShort, cShort = 0, 0
 		local idx = Metrics.ringIdx
 		for _ = 1, n do
 			local d = Metrics.ring[idx]
-			sumDt += d
-			cnt += 1
-			if sumDt >= 0.5 and cnt >= 8 then break end
+			sShort += d
+			cShort += 1
+			if sShort >= 0.25 and cShort >= 6 then break end
 			idx -= 1
 			if idx < 1 then idx = BUF_SIZE end
 		end
-		local avgDt = sumDt / math.max(cnt, 1)
-		local avgFps = 1 / math.max(avgDt, 1e-4)
+		local shortDt = sShort / math.max(cShort, 1)
 
-		local worst1, worst2 = 0, 0
+		-- Средний FPS, FrameTime StdDev и 1% Low по всему кольцевому буферу (до 180 кадров)
+		local sumAll, sumSq = 0, 0
+		local w1, w2 = 0, 0
 		for i = 1, n do
 			local d = Metrics.ring[i]
-			if d > worst1 then
-				worst2 = worst1
-				worst1 = d
-			elseif d > worst2 then
-				worst2 = d
-			end
+			sumAll += d
+			sumSq += d * d
+			if d > w1 then w2, w1 = w1, d
+			elseif d > w2 then w2 = d end
 		end
-		local lowDt = (n >= 20 and worst2 > 0) and worst2 or worst1
-		Metrics.fps = avgFps
+		local avgDt = sumAll / n
+		local var = math.max(0, (sumSq / n) - avgDt * avgDt)
+		local stut = 0
+		local stutThresh = math.max(avgDt * 2.0, 0.025)
+		for i = 1, n do
+			if Metrics.ring[i] > stutThresh then stut += 1 end
+		end
+
+		local lowDt = (n >= 25 and w2 > 0) and w2 or w1
+		Metrics.curFps = 1 / math.max(shortDt, 1e-4)
+		Metrics.avgFps = 1 / math.max(avgDt, 1e-4)
 		Metrics.frameMs = avgDt * 1000
-		Metrics.low1Fps = math.min(avgFps, 1 / math.max(lowDt, 1e-4))
+		Metrics.frameStdMs = math.sqrt(var) * 1000
+		Metrics.stutters = stut
+		Metrics.low1Fps = math.min(Metrics.avgFps, 1 / math.max(lowDt, 1e-4))
 	end
 
 	local pg = readPingMs()
 	if Metrics.prevPing ~= nil then
 		local diff = math.abs(pg - Metrics.prevPing)
 		Metrics.jitterMs = Metrics.jitterMs + (diff - Metrics.jitterMs) * 0.25
+		if (pg - Metrics.prevPing) > 30 then
+			Metrics.pingSpikes += 1
+		end
 	end
 	Metrics.prevPing = pg
 	Metrics.pingMs = pg
-	Metrics.recvKbps, Metrics.sendKbps = readNetTraffic()
-	Metrics.ramMb = readRamMb()
+
+	local okT, r, s = pcall(readNetTraffic)
+	if okT then Metrics.recvKbps, Metrics.sendKbps = r, s end
+
+	local okM, mb = pcall(getTotalMemMb)
+	if okM and type(mb) == "number" then Metrics.ramMb = mb end
+
+	if Env.hasHbTime then
+		local okH, hb = pcall(getHbTimeMs)
+		if okH and type(hb) == "number" then Metrics.hbMs = hb end
+	end
+
+	if Bench.active then
+		if pg > 0 then
+			Bench.pingSum += pg
+			Bench.pingCount += 1
+		end
+		if Metrics.ramMb > Bench.maxRam then Bench.maxRam = Metrics.ramMb end
+		if os.clock() >= Bench.endClock then
+			finishBench()
+		elseif Bench.onUpdate then
+			Bench.onUpdate()
+		end
+	end
 
 	local hIdx = (Metrics.histIdx % GRAPH_POINTS) + 1
-	Metrics.fpsHist[hIdx] = Metrics.fps
+	Metrics.fpsHist[hIdx] = Metrics.curFps
 	Metrics.pingHist[hIdx] = pg
 	Metrics.histIdx = hIdx
-	if Metrics.pingHistFilled < GRAPH_POINTS then
-		Metrics.pingHistFilled += 1
-	end
+	if Metrics.pingHistFilled < GRAPH_POINTS then Metrics.pingHistFilled += 1 end
 
 	local mnF, mxF = 9999, 0
 	local mnP, mxP = 9999, 0
@@ -1480,14 +1582,13 @@ local function recomputeMetrics()
 			if vp > mxP then mxP = vp end
 		end
 	end
-	Metrics.minFps = mnF
-	Metrics.maxFps = mxF
+	Metrics.minFps, Metrics.maxFps = mnF, mxF
 	Metrics.minPing = (mnP < 9999) and mnP or pg
 	Metrics.maxPing = mxP
 end
 
 -- ============================================================================
--- Палитра и хелперы мобильного UI
+-- Палитра, предсозданные TweenInfo и хелперы мобильного UI
 -- ============================================================================
 local C = {
 	Bg = Color3.fromRGB(11, 14, 20),
@@ -1512,6 +1613,9 @@ local FONT_MED = Enum.Font.GothamMedium
 local FONT_REG = Enum.Font.Gotham
 local FONT_MONO = Enum.Font.RobotoMono
 
+local TI_FAST = TweenInfo.new(0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local TI_MED = TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
 local function mk(className, props, parent)
 	local inst = Instance.new(className)
 	for k, v in pairs(props) do inst[k] = v end
@@ -1532,12 +1636,18 @@ local function addStroke(parent, col, thick, trans)
 	}, parent)
 end
 
-local function tw(inst, dur, props)
-	if not CFG.Animations or dur <= 0 then
+local function tw(inst, fast, props)
+	if not CFG.Animations or fast == nil then
 		for k, v in pairs(props) do inst[k] = v end
 		return
 	end
-	TweenService:Create(inst, TweenInfo.new(dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props):Play()
+	TweenService:Create(inst, fast and TI_FAST or TI_MED, props):Play()
+end
+
+-- Dirty-check: не перезаписывает TextLabel.Text без изменения (убирает лишний релейаут UI)
+local function setTxt(lbl, text, col)
+	if lbl.Text ~= text then lbl.Text = text end
+	if col and lbl.TextColor3 ~= col then lbl.TextColor3 = col end
 end
 
 local function fpsColor(val)
@@ -1569,14 +1679,12 @@ local function mountGui(g)
 	g.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Централизованная таблица ссылок UI (держит число локалей минимальным)
 local UI = {
 	refreshFns = {},
 	textBindings = {},
 	fpsBars = {},
 	pingBars = {},
 	capBtns = {},
-	mtuBtns = {},
 	presetBtns = {},
 	frmBtns = {},
 	scaleBtns = {},
@@ -1592,9 +1700,7 @@ local function bindText(lbl, key)
 end
 
 local function refreshAllControls()
-	for i = 1, #UI.refreshFns do
-		UI.refreshFns[i]()
-	end
+	for i = 1, #UI.refreshFns do UI.refreshFns[i]() end
 end
 
 local function addSectionHeader(parent, key, order)
@@ -1670,10 +1776,10 @@ local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
 
 	local function paint(instant)
 		local on = getter()
-		local dur = instant and 0 or 0.16
-		tw(track, dur, {BackgroundColor3 = on and C.Accent or C.Off})
-		tw(knob, dur, {Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)})
-		tw(stroke, dur, {Color = on and C.AccentDim or C.Stroke})
+		local mode = instant and nil or true
+		tw(track, mode, {BackgroundColor3 = on and C.Accent or C.Off})
+		tw(knob, mode, {Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)})
+		tw(stroke, mode, {Color = on and C.AccentDim or C.Stroke})
 	end
 	paint(true)
 	UI.refreshFns[#UI.refreshFns + 1] = function() paint(false) end
@@ -1685,9 +1791,9 @@ local function addToggleCard(parent, titleKey, descKey, order, getter, onToggle)
 	return row
 end
 
-local function makeStatTile(parent, key, order)
+local function makeStatTile(parent, key, order, widthScale)
 	local tile = mk("Frame", {
-		Size = UDim2.new(0.2, -4, 1, 0),
+		Size = UDim2.new(widthScale or 0.2, -4, 1, 0),
 		BackgroundColor3 = C.Card,
 		LayoutOrder = order,
 		ZIndex = 22,
@@ -1695,18 +1801,18 @@ local function makeStatTile(parent, key, order)
 	addCorner(tile, 9)
 	addStroke(tile, C.Stroke, 1, 0.35)
 	local valLbl = mk("TextLabel", {
-		Position = UDim2.new(0, 2, 0, 7),
-		Size = UDim2.new(1, -4, 0, 22),
+		Position = UDim2.new(0, 2, 0, 6),
+		Size = UDim2.new(1, -4, 0, 21),
 		BackgroundTransparency = 1,
 		Font = FONT_BOLD,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = C.Text,
 		Text = "--",
 		ZIndex = 23,
 	}, tile)
 	local nameLbl = mk("TextLabel", {
-		Position = UDim2.new(0, 2, 0, 31),
-		Size = UDim2.new(1, -4, 0, 16),
+		Position = UDim2.new(0, 2, 0, 29),
+		Size = UDim2.new(1, -4, 0, 15),
 		BackgroundTransparency = 1,
 		Font = FONT_MED,
 		TextSize = 9,
@@ -1718,7 +1824,7 @@ local function makeStatTile(parent, key, order)
 end
 
 -- ============================================================================
--- Создание ScreenGui, Toast, Плавающей HUD-капсулы и AFK-экрана
+-- ScreenGui, Toast, Плавающая HUD-капсула (динамический drag = 0 лага ввода!)
 -- ============================================================================
 UI.gui = mk("ScreenGui", {
 	Name = "UnicraseFPS_Mobile",
@@ -1735,15 +1841,15 @@ local function showToast(msg)
 	local seq = UI.toastSeq
 	UI.toastLbl.Text = msg
 	UI.toastFrame.Visible = true
-	tw(UI.toastFrame, 0.18, {BackgroundTransparency = 0.08})
-	tw(UI.toastStroke, 0.18, {Transparency = 0.35})
-	tw(UI.toastLbl, 0.18, {TextTransparency = 0})
+	tw(UI.toastFrame, false, {BackgroundTransparency = 0.08})
+	tw(UI.toastStroke, false, {Transparency = 0.35})
+	tw(UI.toastLbl, false, {TextTransparency = 0})
 	task.delay(2.0, function()
 		if not State.alive or UI.toastSeq ~= seq then return end
-		tw(UI.toastFrame, 0.22, {BackgroundTransparency = 1})
-		tw(UI.toastStroke, 0.22, {Transparency = 1})
-		tw(UI.toastLbl, 0.22, {TextTransparency = 1})
-		task.delay(0.24, function()
+		tw(UI.toastFrame, false, {BackgroundTransparency = 1})
+		tw(UI.toastStroke, false, {Transparency = 1})
+		tw(UI.toastLbl, false, {TextTransparency = 1})
+		task.delay(0.22, function()
 			if State.alive and UI.toastSeq == seq then UI.toastFrame.Visible = false end
 		end)
 	end)
@@ -1777,7 +1883,6 @@ do
 	}, UI.toastFrame)
 end
 
--- Плавающая HUD-капсула
 local setMenuOpen
 local function clampHudPosition()
 	local cam = workspace.CurrentCamera
@@ -1796,7 +1901,7 @@ do
 		Name = "HudPill",
 		AutoButtonColor = false,
 		Text = "",
-		Size = UDim2.new(0, 150, 0, 34),
+		Size = UDim2.new(0, 148, 0, 32),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Position = UDim2.new(CFG.HudPosX, 0, CFG.HudPosY, 0),
 		BackgroundColor3 = C.PillBg,
@@ -1804,12 +1909,12 @@ do
 		Visible = CFG.ShowHud,
 		ZIndex = 40,
 	}, UI.gui)
-	addCorner(UI.hudPill, 17)
+	addCorner(UI.hudPill, 16)
 	UI.hudStroke = addStroke(UI.hudPill, C.Stroke, 1.2, 0.15)
 	UI.hudScaleObj = mk("UIScale", {Scale = CFG.HudScale}, UI.hudPill)
 	mk("UIPadding", {
 		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12),
-		PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6),
+		PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5),
 	}, UI.hudPill)
 	mk("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
@@ -1828,10 +1933,9 @@ do
 	addCorner(UI.hudDot, 4)
 
 	UI.hudFpsLbl = mk("TextLabel", {
-		Size = UDim2.new(0, 0, 1, 0),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(0, 56, 1, 0),
 		BackgroundTransparency = 1,
-		Font = FONT_BOLD,
+		Font = FONT_MONO,
 		TextSize = 13,
 		TextColor3 = C.Text,
 		Text = "60 FPS",
@@ -1840,8 +1944,7 @@ do
 	}, UI.hudPill)
 
 	UI.hudMsLbl = mk("TextLabel", {
-		Size = UDim2.new(0, 0, 1, 0),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(0, 44, 1, 0),
 		BackgroundTransparency = 1,
 		Font = FONT_MONO,
 		TextSize = 11,
@@ -1853,8 +1956,7 @@ do
 	}, UI.hudPill)
 
 	UI.hudPingLbl = mk("TextLabel", {
-		Size = UDim2.new(0, 0, 1, 0),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(0, 38, 1, 0),
 		BackgroundTransparency = 1,
 		Font = FONT_MONO,
 		TextSize = 11,
@@ -1865,45 +1967,41 @@ do
 		ZIndex = 41,
 	}, UI.hudPill)
 
-	local dragging, dragInput, moved = false, nil, false
-	local startMouse, startPos = Vector2.zero, Vector2.zero
-
+	-- Динамический drag: InputChanged/InputEnded подключаются ТОЛЬКО на время перетаскивания!
 	bind(UI.hudPill.InputBegan, function(input)
 		if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-		if dragging then return end
-		dragging, dragInput, moved = true, input, false
-		startMouse = Vector2.new(input.Position.X, input.Position.Y)
-		startPos = UI.hudPill.AbsolutePosition
-	end)
+		if State.dragMoveConn then return end
+		local dragInput = input
+		local startMouse = Vector2.new(input.Position.X, input.Position.Y)
+		local startPos = UI.hudPill.AbsolutePosition
+		local moved = false
 
-	bind(UserInputService.InputChanged, function(input)
-		if not dragging or input ~= dragInput then return end
-		local delta = Vector2.new(input.Position.X, input.Position.Y) - startMouse
-		if delta.Magnitude > 9 then moved = true end
-		if moved then
-			local cam = workspace.CurrentCamera
-			local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
-			CFG.HudPosX = (startPos.X + delta.X) / math.max(vp.X, 1)
-			CFG.HudPosY = (startPos.Y + delta.Y) / math.max(vp.Y, 1)
-			clampHudPosition()
-		end
-	end)
-
-	bind(UserInputService.InputEnded, function(input)
-		if not dragging or input ~= dragInput then return end
-		dragging, dragInput = false, nil
-		if moved then
-			saveConfig()
-		elseif setMenuOpen then
-			setMenuOpen(not State.menuOpen)
-		end
+		State.dragMoveConn = UserInputService.InputChanged:Connect(function(inp)
+			if inp ~= dragInput then return end
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startMouse
+			if not moved and delta.Magnitude > 9 then moved = true end
+			if moved then
+				local cam = workspace.CurrentCamera
+				local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
+				CFG.HudPosX = (startPos.X + delta.X) / math.max(vp.X, 1)
+				CFG.HudPosY = (startPos.Y + delta.Y) / math.max(vp.Y, 1)
+				clampHudPosition()
+			end
+		end)
+		State.dragEndConn = UserInputService.InputEnded:Connect(function(inp)
+			if inp ~= dragInput then return end
+			if State.dragMoveConn then State.dragMoveConn:Disconnect(); State.dragMoveConn = nil end
+			if State.dragEndConn then State.dragEndConn:Disconnect(); State.dragEndConn = nil end
+			if moved then saveConfig()
+			elseif setMenuOpen then setMenuOpen(not State.menuOpen) end
+		end)
 	end)
 end
 
 -- Экран AFK
 local function setAfk3d(off)
 	State.afk3dOff = off
-	pcall(function() RunService:Set3dRenderingEnabled(not off) end)
+	pcall(RunService.Set3dRenderingEnabled, RunService, not off)
 	UI.afkOverlay.Visible = off
 	refreshAllControls()
 end
@@ -1998,8 +2096,7 @@ local function clampMainWinPosition()
 	local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
 	local w = UI.mainWin.Size.X.Offset
 	local h = UI.mainWin.Size.Y.Offset
-	local halfW = w * 0.5
-	local halfH = h * 0.5
+	local halfW, halfH = w * 0.5, h * 0.5
 	local curX = UI.mainWin.Position.X.Scale * vp.X + UI.mainWin.Position.X.Offset
 	local curY = UI.mainWin.Position.Y.Scale * vp.Y + UI.mainWin.Position.Y.Offset
 	local minX = math.min(vp.X * 0.5, math.max(halfW - w * 0.35, 40))
@@ -2048,12 +2145,10 @@ end
 
 local function selectTab(id)
 	State.activeTab = id
-	for tid, pg in pairs(UI.pages) do
-		pg.Visible = (tid == id)
-	end
+	for tid, pg in pairs(UI.pages) do pg.Visible = (tid == id) end
 	for tid, btn in pairs(UI.tabBtns) do
 		local active = (tid == id)
-		tw(btn, 0.16, {
+		tw(btn, true, {
 			BackgroundColor3 = active and C.Accent or C.Card,
 			BackgroundTransparency = active and 0 or 1,
 			TextColor3 = active and C.DarkText or C.Sub,
@@ -2077,13 +2172,15 @@ do
 	updateWindowSize()
 
 	local function hookCam()
+		if State.camConn then State.camConn:Disconnect(); State.camConn = nil end
 		local cam = workspace.CurrentCamera
-		if cam then bind(cam:GetPropertyChangedSignal("ViewportSize"), updateWindowSize) end
+		if cam then
+			State.camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateWindowSize)
+		end
 	end
 	hookCam()
 	bind(workspace:GetPropertyChangedSignal("CurrentCamera"), hookCam)
 
-	-- Шапка (с правильными отступами справа, чтобы кнопка «−» не прилипала к краю)
 	local header = mk("Frame", {
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, 52),
@@ -2188,27 +2285,26 @@ do
 	addCorner(UI.minBtn, 8)
 	addStroke(UI.minBtn, C.Stroke, 1, 0.3)
 
-	-- Драг окна за шапку
-	local dragging, dragInput = false, nil
-	local startMouse, startPos = Vector2.zero, UDim2.new()
+	-- Динамический drag шапки (0 нагрузки в обычной игре)
 	bind(header.InputBegan, function(input)
 		if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-		if dragging then return end
-		dragging, dragInput = true, input
-		startMouse = Vector2.new(input.Position.X, input.Position.Y)
-		startPos = UI.mainWin.Position
-	end)
-	bind(UserInputService.InputChanged, function(input)
-		if not dragging or input ~= dragInput then return end
-		local delta = Vector2.new(input.Position.X, input.Position.Y) - startMouse
-		UI.mainWin.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-		clampMainWinPosition()
-	end)
-	bind(UserInputService.InputEnded, function(input)
-		if dragging and input == dragInput then dragging, dragInput = false, nil end
+		if State.dragMoveConn then return end
+		local dragInput = input
+		local startMouse = Vector2.new(input.Position.X, input.Position.Y)
+		local startPos = UI.mainWin.Position
+		State.dragMoveConn = UserInputService.InputChanged:Connect(function(inp)
+			if inp ~= dragInput then return end
+			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startMouse
+			UI.mainWin.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+			clampMainWinPosition()
+		end)
+		State.dragEndConn = UserInputService.InputEnded:Connect(function(inp)
+			if inp ~= dragInput then return end
+			if State.dragMoveConn then State.dragMoveConn:Disconnect(); State.dragMoveConn = nil end
+			if State.dragEndConn then State.dragEndConn:Disconnect(); State.dragEndConn = nil end
+		end)
 	end)
 
-	-- Панель из 4 вкладок (FPS / Пинг / Графика / HUD)
 	local tabBar = mk("Frame", {
 		Position = UDim2.new(0, 12, 0, 60),
 		Size = UDim2.new(1, -24, 0, 36),
@@ -2252,12 +2348,10 @@ do
 	end
 end
 
--- Вспомогательные функции обновления статусов (заполняются билдерами вкладок)
-local updateApiBanner, updateNetBanner, paintCapButtons, paintMtuButtons
-local paintPresets, paintFrmButtons, updateDiagCard
+local updateApiBanner, updateNetBanner, paintCapButtons, paintPresets, paintFrmButtons, updateDiagCard
 
 -- ============================================================================
--- ВКЛАДКА 1: FPS UNLOCKER + ТУРБО-РЕЖИМ + ЖИВОЙ ГРАФИК
+-- ВКЛАДКА 1: FPS UNLOCKER + ЧЕСТНЫЙ МОНИТОРИНГ + A/B БЕНЧМАРК
 -- ============================================================================
 local function buildFpsTab()
 	local page = makePage("fps")
@@ -2288,21 +2382,30 @@ local function buildFpsTab()
 		ZIndex = 23,
 	}, apiBanner)
 
+	-- Честный статус: подтверждает >60 FPS только по реальным измерениям!
 	updateApiBanner = function()
-		if not CFG.Enabled then
-			apiDot.BackgroundColor3 = C.Yellow
-			apiLbl.Text = tr("statusStock") .. " · " .. State.activeMethod
-		elseif State.activeMethod == "none" then
+		local measured = math.floor(Metrics.avgFps + 0.5)
+		if State.activeMethod == "none" then
 			apiDot.BackgroundColor3 = C.Red
-			apiLbl.Text = tr("statusNoApi")
+			setTxt(apiLbl, tr("statusNoApi"))
+		elseif not CFG.Enabled then
+			apiDot.BackgroundColor3 = C.Yellow
+			setTxt(apiLbl, string.format(tr("statusStock"), measured))
 		else
-			apiDot.BackgroundColor3 = C.Green
 			local capTxt = CFG.TargetFps == 0 and tr("maxLabel") or tostring(CFG.TargetFps)
-			apiLbl.Text = string.format("%s (%s) · %s", tr("statusUnlocked"), capTxt, State.activeMethod)
+			local wantsHigh = (CFG.TargetFps == 0 or CFG.TargetFps > 60)
+			local elapsed = os.clock() - State.capAppliedAt
+			if wantsHigh and elapsed > 2.5 and Metrics.maxFps <= 63 then
+				apiDot.BackgroundColor3 = C.Yellow
+				setTxt(apiLbl, string.format(tr("statusPending"), capTxt, measured))
+			else
+				apiDot.BackgroundColor3 = C.Green
+				setTxt(apiLbl, string.format(tr("statusConfirmed"), measured, capTxt, State.activeMethod))
+			end
 		end
 	end
 
-	-- Кнопка быстрого Турбо-режима (1 тап = Макс FPS + Оптимизация сети + Баланс графики)
+	-- 1-тап пресет: 120 FPS (без перегрева выше частоты экрана) + низкая задержка
 	local turboBtn = mk("TextButton", {
 		Size = UDim2.new(1, 0, 0, 38),
 		BackgroundColor3 = C.AccentDim,
@@ -2318,24 +2421,17 @@ local function buildFpsTab()
 
 	bind(turboBtn.Activated, function()
 		CFG.Enabled = true
-		CFG.TargetFps = 0
+		CFG.TargetFps = 120
 		CFG.AutoReapply = true
 		CFG.NetEnabled = true
 		CFG.NetPacketDrain = true
 		CFG.NetAntiTelemetry = true
 		CFG.NetZeroReplicationLag = true
-		CFG.NetFastRetransmit = true
-		if CFG.NetMtu == 0 then CFG.NetMtu = 1392 end
-		if CFG.Preset == "off" then
-			Boost.applyPreset("balanced")
-		else
-			Boost.applyAll()
-		end
+		if CFG.Preset == "off" then Boost.applyPreset("balanced") else Boost.applyAll() end
 		Unlocker.apply()
 		NetOpt.apply()
 		saveConfig()
 		if paintCapButtons then paintCapButtons() end
-		if paintMtuButtons then paintMtuButtons() end
 		if paintPresets then paintPresets() end
 		if paintFrmButtons then paintFrmButtons() end
 		updateApiBanner()
@@ -2354,8 +2450,9 @@ local function buildFpsTab()
 		showToast(string.format(tr("toastCap"), val and (CFG.TargetFps == 0 and tr("maxLabel") or tostring(CFG.TargetFps)) or "60"))
 	end)
 
-	local statsRow = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 54),
+	-- Ряд 1 метрик: Текущий FPS / Средний FPS / 1% Low / Кадр мс
+	local statsRow1 = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 50),
 		BackgroundTransparency = 1,
 		LayoutOrder = 4,
 		ZIndex = 22,
@@ -2364,19 +2461,35 @@ local function buildFpsTab()
 		FillDirection = Enum.FillDirection.Horizontal,
 		Padding = UDim.new(0, 5),
 		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, statsRow)
+	}, statsRow1)
+	UI.tileCurFps = makeStatTile(statsRow1, "statCurFps", 1, 0.25)
+	UI.tileAvgFps = makeStatTile(statsRow1, "statAvgFps", 2, 0.25)
+	UI.tileLow = makeStatTile(statsRow1, "statLow", 3, 0.25)
+	UI.tileMs = makeStatTile(statsRow1, "statMs", 4, 0.25)
 
-	UI.tileFps = makeStatTile(statsRow, "statFps", 1)
-	UI.tileMs = makeStatTile(statsRow, "statMs", 2)
-	UI.tileLow = makeStatTile(statsRow, "statLow", 3)
-	UI.tilePing = makeStatTile(statsRow, "statPing", 4)
-	UI.tileRam = makeStatTile(statsRow, "statRam", 5)
+	-- Ряд 2 метрик: Стабильность кадра (±мс/лаг) / Ввод→Кадр / HB мс / ОЗУ МБ
+	local statsRow2 = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 50),
+		BackgroundTransparency = 1,
+		LayoutOrder = 5,
+		ZIndex = 22,
+	}, page)
+	mk("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 5),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, statsRow2)
+	UI.tileStdMs = makeStatTile(statsRow2, "statJitterFt", 1, 0.25)
+	UI.tileInput = makeStatTile(statsRow2, "statInput", 2, 0.25)
+	UI.tileHb = makeStatTile(statsRow2, "statHb", 3, 0.25)
+	UI.tileRam = makeStatTile(statsRow2, "statRam", 4, 0.25)
 
+	-- График FPS
 	UI.fpsGraphCard = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 88),
+		Size = UDim2.new(1, 0, 0, 86),
 		BackgroundColor3 = C.Card,
 		Visible = CFG.ShowGraph,
-		LayoutOrder = 5,
+		LayoutOrder = 6,
 		ZIndex = 22,
 	}, page)
 	addCorner(UI.fpsGraphCard, 11)
@@ -2408,8 +2521,8 @@ local function buildFpsTab()
 	}, UI.fpsGraphCard)
 
 	local graphPlot = mk("Frame", {
-		Position = UDim2.new(0, 10, 0, 25),
-		Size = UDim2.new(1, -20, 0, 54),
+		Position = UDim2.new(0, 10, 0, 24),
+		Size = UDim2.new(1, -20, 0, 52),
 		BackgroundColor3 = C.Bg,
 		ClipsDescendants = true,
 		ZIndex = 23,
@@ -2438,12 +2551,13 @@ local function buildFpsTab()
 		UI.fpsBars[i] = bar
 	end
 
-	addSectionHeader(page, "targetTitle", 6)
+	-- Сетка целей FPS
+	addSectionHeader(page, "targetTitle", 7)
 
 	local capGrid = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 88),
+		Size = UDim2.new(1, 0, 0, 86),
 		BackgroundTransparency = 1,
-		LayoutOrder = 7,
+		LayoutOrder = 8,
 		ZIndex = 22,
 	}, page)
 	mk("UIGridLayout", {
@@ -2460,7 +2574,7 @@ local function buildFpsTab()
 			if b then
 				local sel = (CFG.TargetFps == val)
 				b.Text = (val == 0) and tr("maxLabel") or tostring(val)
-				tw(b, 0.14, {
+				tw(b, true, {
 					BackgroundColor3 = sel and C.Accent or C.Card,
 					TextColor3 = sel and C.DarkText or C.Text,
 				})
@@ -2498,14 +2612,127 @@ local function buildFpsTab()
 	end
 	paintCapButtons()
 
-	addToggleCard(page, "autoReapply", "autoReapplyDesc", 8, function()
+	-- Встроенный A/B Бенчмарк (До / После на реальном устройстве)
+	addSectionHeader(page, "benchTitle", 9)
+
+	local benchCard = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.Card,
+		LayoutOrder = 10,
+		ZIndex = 22,
+	}, page)
+	addCorner(benchCard, 11)
+	addStroke(benchCard, C.Stroke, 1, 0.3)
+	mk("UIPadding", {
+		PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+	}, benchCard)
+	mk("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, benchCard)
+
+	local benchBtns = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+		ZIndex = 23,
+	}, benchCard)
+	mk("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, benchBtns)
+
+	local btnA = mk("TextButton", {
+		Size = UDim2.new(0.5, -3, 1, 0),
+		BackgroundColor3 = C.CardAlt,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Text,
+		LayoutOrder = 1,
+		ZIndex = 24,
+	}, benchBtns)
+	addCorner(btnA, 8)
+	addStroke(btnA, C.Stroke, 1, 0.3)
+	bindText(btnA, "benchBtnA")
+
+	local btnB = mk("TextButton", {
+		Size = UDim2.new(0.5, -3, 1, 0),
+		BackgroundColor3 = C.AccentDim,
+		Font = FONT_BOLD,
+		TextSize = 11,
+		TextColor3 = C.Text,
+		LayoutOrder = 2,
+		ZIndex = 24,
+	}, benchBtns)
+	addCorner(btnB, 8)
+	addStroke(btnB, C.Accent, 1, 0.35)
+	bindText(btnB, "benchBtnB")
+
+	local benchOut = mk("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = FONT_MONO,
+		TextSize = 10,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Sub,
+		LayoutOrder = 2,
+		ZIndex = 23,
+	}, benchCard)
+	bindText(benchOut, "benchIdle")
+
+	Bench.onUpdate = function(doneRes)
+		if doneRes then
+			showToast(string.format(tr("toastBenchDone"), Bench.slot or "", doneRes.avgFps))
+		end
+		if Bench.active then
+			local rem = math.max(1, math.ceil(Bench.endClock - os.clock()))
+			setTxt(benchOut, string.format(tr("benchRunning"), rem), C.Accent)
+			return
+		end
+		local lines = {}
+		if Bench.runA then
+			local a = Bench.runA
+			lines[#lines + 1] = string.format(
+				"A: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms · %d stut · %.0fms ping · %.0fMB",
+				a.avgFps, a.minFps, a.maxFps, a.low1Fps, a.avgMs, a.stdMs, a.stutters, a.avgPing, a.maxRam
+			)
+		end
+		if Bench.runB then
+			local b = Bench.runB
+			lines[#lines + 1] = string.format(
+				"B: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms · %d stut · %.0fms ping · %.0fMB",
+				b.avgFps, b.minFps, b.maxFps, b.low1Fps, b.avgMs, b.stdMs, b.stutters, b.avgPing, b.maxRam
+			)
+		end
+		if Bench.runA and Bench.runB then
+			local dFps = Bench.runB.avgFps - Bench.runA.avgFps
+			local dLow = Bench.runB.low1Fps - Bench.runA.low1Fps
+			local dMs = Bench.runB.avgMs - Bench.runA.avgMs
+			lines[#lines + 1] = string.format(
+				"Δ(B-A): %+.1f FPS | 1%%Low %+.1f | Frame %+.1fms",
+				dFps, dLow, dMs
+			)
+		end
+		if #lines > 0 then
+			setTxt(benchOut, table.concat(lines, "\n"), C.Text)
+		else
+			setTxt(benchOut, tr("benchIdle"), C.Sub)
+		end
+	end
+
+	bind(btnA.Activated, function() Bench.start("A") end)
+	bind(btnB.Activated, function() Bench.start("B") end)
+
+	addToggleCard(page, "autoReapply", "autoReapplyDesc", 11, function()
 		return CFG.AutoReapply
 	end, function(val)
 		CFG.AutoReapply = val
 		saveConfig()
 	end)
 
-	addToggleCard(page, "adaptiveBoost", "adaptiveBoostDesc", 9, function()
+	addToggleCard(page, "adaptiveBoost", "adaptiveBoostDesc", 12, function()
 		return CFG.AdaptiveBoost
 	end, function(val)
 		CFG.AdaptiveBoost = val
@@ -2513,7 +2740,7 @@ local function buildFpsTab()
 		saveConfig()
 	end)
 
-	addToggleCard(page, "afkMode", "afkModeDesc", 10, function()
+	addToggleCard(page, "afkMode", "afkModeDesc", 13, function()
 		return State.afk3dOff
 	end, function(val)
 		setAfk3d(val)
@@ -2521,7 +2748,7 @@ local function buildFpsTab()
 end
 
 -- ============================================================================
--- ВКЛАДКА 2: ОПТИМИЗАЦИЯ ПИНГА, ЗАДЕРЖКИ И ПОИСК ЛУЧШЕГО СЕРВЕРА
+-- ВКЛАДКА 2: СЕТЬ И ПИНГ (ЧЕСТНАЯ ДИАГНОСТИКА + ПОИСК ЛУЧШЕГО СЕРВЕРА)
 -- ============================================================================
 local function buildNetTab()
 	local page = makePage("net")
@@ -2555,31 +2782,21 @@ local function buildNetTab()
 	updateNetBanner = function()
 		if not CFG.NetEnabled then
 			netDot.BackgroundColor3 = C.Yellow
-			netBannerLbl.Text = tr("netBannerOff")
+			setTxt(netBannerLbl, tr("netBannerOff"))
 		elseif State.activeNetFlags > 0 then
 			netDot.BackgroundColor3 = C.Green
-			netBannerLbl.Text = string.format(tr("netBannerOk"), State.activeNetFlags)
+			setTxt(netBannerLbl, string.format(tr("netBannerOk"), State.activeNetFlags))
 		else
 			netDot.BackgroundColor3 = C.Accent
-			netBannerLbl.Text = tr("netBannerNoFlag")
+			setTxt(netBannerLbl, tr("netBannerNoFlag"))
 		end
 	end
 
-	addToggleCard(page, "netMaster", "netMasterDesc", 2, function()
-		return CFG.NetEnabled
-	end, function(val)
-		CFG.NetEnabled = val
-		saveConfig()
-		NetOpt.apply()
-		updateNetBanner()
-		showToast(tr(val and "toastNetOn" or "toastNetOff"))
-	end)
-
-	-- Живые сетевые метрики (Пинг / Джиттер / Отклик / Вход / Исх)
+	-- Чистые сетевые метрики (отделены от FPS и Frame Time!)
 	local netStatsRow = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 54),
+		Size = UDim2.new(1, 0, 0, 50),
 		BackgroundTransparency = 1,
-		LayoutOrder = 3,
+		LayoutOrder = 2,
 		ZIndex = 22,
 	}, page)
 	mk("UIListLayout", {
@@ -2588,18 +2805,17 @@ local function buildNetTab()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, netStatsRow)
 
-	UI.netTilePing = makeStatTile(netStatsRow, "netStatPing", 1)
-	UI.netTileJitter = makeStatTile(netStatsRow, "netStatJitter", 2)
-	UI.netTileTotal = makeStatTile(netStatsRow, "netStatTotal", 3)
-	UI.netTileIn = makeStatTile(netStatsRow, "netStatIn", 4)
-	UI.netTileOut = makeStatTile(netStatsRow, "netStatOut", 5)
+	UI.netTilePing = makeStatTile(netStatsRow, "netStatPing", 1, 0.2)
+	UI.netTileJitter = makeStatTile(netStatsRow, "netStatJitter", 2, 0.2)
+	UI.netTileSpikes = makeStatTile(netStatsRow, "netStatSpikes", 3, 0.2)
+	UI.netTileIn = makeStatTile(netStatsRow, "netStatIn", 4, 0.2)
+	UI.netTileOut = makeStatTile(netStatsRow, "netStatOut", 5, 0.2)
 
-	-- Живой график пинга
 	UI.pingGraphCard = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 84),
+		Size = UDim2.new(1, 0, 0, 82),
 		BackgroundColor3 = C.Card,
 		Visible = CFG.ShowGraph,
-		LayoutOrder = 4,
+		LayoutOrder = 3,
 		ZIndex = 22,
 	}, page)
 	addCorner(UI.pingGraphCard, 11)
@@ -2631,8 +2847,8 @@ local function buildNetTab()
 	}, UI.pingGraphCard)
 
 	local pGraphPlot = mk("Frame", {
-		Position = UDim2.new(0, 10, 0, 25),
-		Size = UDim2.new(1, -20, 0, 50),
+		Position = UDim2.new(0, 10, 0, 24),
+		Size = UDim2.new(1, -20, 0, 48),
 		BackgroundColor3 = C.Bg,
 		ClipsDescendants = true,
 		ZIndex = 23,
@@ -2652,14 +2868,14 @@ local function buildNetTab()
 		UI.pingBars[i] = bar
 	end
 
-	-- Поиск сервера с самым низким пингом (главный реальный способ уронить пинг!)
-	addSectionHeader(page, "serverFinderTitle", 5)
+	-- Поиск ближайшего сервера (главный честный способ снизить реальный Ping)
+	addSectionHeader(page, "serverFinderTitle", 4)
 
 	local serverCard = mk("Frame", {
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.Card,
-		LayoutOrder = 6,
+		LayoutOrder = 5,
 		ZIndex = 22,
 	}, page)
 	addCorner(serverCard, 11)
@@ -2742,24 +2958,33 @@ local function buildNetTab()
 	}, serverCard)
 	mk("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, serverListBox)
 
-	local function renderServers(list, err)
+	local function clearServerConns()
+		for i = 1, #State.serverConns do
+			pcall(function() State.serverConns[i]:Disconnect() end)
+		end
+		table.clear(State.serverConns)
+	end
+
+	local function renderServers(list, err, cdSec)
+		if err == "cooldown" then
+			setTxt(serverStatusLbl, string.format(tr("serverCooldown"), cdSec or 5), C.Yellow)
+			return
+		end
+		clearServerConns()
 		for _, ch in ipairs(serverListBox:GetChildren()) do
 			if ch:IsA("Frame") then ch:Destroy() end
 		end
 		if err and #list == 0 then
 			serverListBox.Visible = false
-			serverStatusLbl.TextColor3 = C.Red
-			serverStatusLbl.Text = tr("serverErr")
+			setTxt(serverStatusLbl, tr("serverErr"), C.Red)
 			return
 		end
 		if #list == 0 then
 			serverListBox.Visible = false
-			serverStatusLbl.TextColor3 = C.Yellow
-			serverStatusLbl.Text = tr("serverNone")
+			setTxt(serverStatusLbl, tr("serverNone"), C.Yellow)
 			return
 		end
-		serverStatusLbl.TextColor3 = C.Green
-		serverStatusLbl.Text = string.format(tr("serverFound"), #list, list[1].ping)
+		setTxt(serverStatusLbl, string.format(tr("serverFound"), #list, list[1].ping, list[1].fps), C.Green)
 		serverListBox.Visible = true
 		local showN = math.min(4, #list)
 		for i = 1, showN do
@@ -2797,7 +3022,7 @@ local function buildNetTab()
 				ZIndex = 25,
 			}, item)
 			addCorner(jBtn, 6)
-			bind(jBtn.Activated, function()
+			State.serverConns[#State.serverConns + 1] = jBtn.Activated:Connect(function()
 				showToast(string.format(tr("serverJoining"), srv.ping))
 				NetOpt.joinServer(srv.id)
 			end)
@@ -2805,8 +3030,7 @@ local function buildNetTab()
 	end
 
 	bind(scanBtn.Activated, function()
-		serverStatusLbl.TextColor3 = C.Accent
-		serverStatusLbl.Text = tr("serverScanning")
+		setTxt(serverStatusLbl, tr("serverScanning"), C.Accent)
 		NetOpt.scanBestServers(renderServers)
 	end)
 
@@ -2816,11 +3040,10 @@ local function buildNetTab()
 			showToast(string.format(tr("serverJoining"), best.ping))
 			NetOpt.joinServer(best.id)
 		else
-			serverStatusLbl.TextColor3 = C.Accent
-			serverStatusLbl.Text = tr("serverScanning")
-			NetOpt.scanBestServers(function(list, err)
-				renderServers(list, err)
-				if #list > 0 then
+			setTxt(serverStatusLbl, tr("serverScanning"), C.Accent)
+			NetOpt.scanBestServers(function(list, err, cd)
+				renderServers(list, err, cd)
+				if err ~= "cooldown" and #list > 0 then
 					showToast(string.format(tr("serverJoining"), list[1].ping))
 					NetOpt.joinServer(list[1].id)
 				end
@@ -2828,69 +3051,19 @@ local function buildNetTab()
 		end
 	end)
 
-	bind(rejoinBtn.Activated, function()
-		NetOpt.rejoin()
+	bind(rejoinBtn.Activated, NetOpt.rejoin)
+
+	-- Клиентские сетевые настройки (честные, без вмешательства в протокол)
+	addToggleCard(page, "netMaster", "netMasterDesc", 6, function()
+		return CFG.NetEnabled
+	end, function(val)
+		CFG.NetEnabled = val
+		saveConfig()
+		NetOpt.apply()
+		updateNetBanner()
+		showToast(tr(val and "toastNetOn" or "toastNetOff"))
 	end)
 
-	-- Выбор MTU для мобильного интернета (4G / 5G / Wi-Fi)
-	addSectionHeader(page, "netMtuTitle", 7)
-
-	local mtuRow = mk("Frame", {
-		Size = UDim2.new(1, 0, 0, 38),
-		BackgroundTransparency = 1,
-		LayoutOrder = 8,
-		ZIndex = 22,
-	}, page)
-	mk("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		Padding = UDim.new(0, 6),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, mtuRow)
-
-	local MTU_OPTS = {0, 1392, 1280}
-	paintMtuButtons = function()
-		for i = 1, #MTU_OPTS do
-			local val = MTU_OPTS[i]
-			local b = UI.mtuBtns[val]
-			if b then
-				local sel = (CFG.NetMtu == val)
-				b.Text = (val == 0) and tr("mtuAuto") or tostring(val)
-				tw(b, 0.14, {
-					BackgroundColor3 = sel and C.Accent or C.Card,
-					TextColor3 = sel and C.DarkText or C.Text,
-				})
-				local st = b:FindFirstChildOfClass("UIStroke")
-				if st then st.Color = sel and C.Accent or C.Stroke end
-			end
-		end
-	end
-
-	for i = 1, #MTU_OPTS do
-		local val = MTU_OPTS[i]
-		local b = mk("TextButton", {
-			Size = UDim2.new(1 / 3, -4, 1, 0),
-			BackgroundColor3 = C.Card,
-			Font = FONT_BOLD,
-			TextSize = 12,
-			TextColor3 = C.Text,
-			LayoutOrder = i,
-			ZIndex = 23,
-		}, mtuRow)
-		addCorner(b, 9)
-		addStroke(b, C.Stroke, 1, 0.25)
-		UI.mtuBtns[val] = b
-		bind(b.Activated, function()
-			CFG.NetMtu = val
-			saveConfig()
-			NetOpt.apply()
-			paintMtuButtons()
-			updateNetBanner()
-			showToast(string.format(tr("toastMtu"), val == 0 and tr("mtuAuto") or tostring(val)))
-		end)
-	end
-	paintMtuButtons()
-
-	-- Тонкие сетевые переключатели
 	local function addNetToggle(cfgKey, tKey, dKey, order)
 		addToggleCard(page, tKey, dKey, order, function()
 			return CFG[cfgKey]
@@ -2902,14 +3075,40 @@ local function buildNetTab()
 		end)
 	end
 
-	addNetToggle("NetPacketDrain", "netPacketDrain", "netPacketDrainDesc", 9)
-	addNetToggle("NetAntiTelemetry", "netAntiTelem", "netAntiTelemDesc", 10)
-	addNetToggle("NetZeroReplicationLag", "netZeroLag", "netZeroLagDesc", 11)
-	addNetToggle("NetFastRetransmit", "netFastRetrans", "netFastRetransDesc", 12)
+	addNetToggle("NetPacketDrain", "netPacketDrain", "netPacketDrainDesc", 7)
+	addNetToggle("NetAntiTelemetry", "netAntiTelem", "netAntiTelemDesc", 8)
+	addNetToggle("NetZeroReplicationLag", "netZeroLag", "netZeroLagDesc", 9)
+
+	-- Честная пояснительная карточка ограничений
+	local noteCard = mk("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.CardAlt,
+		LayoutOrder = 10,
+		ZIndex = 22,
+	}, page)
+	addCorner(noteCard, 10)
+	addStroke(noteCard, C.Stroke, 1, 0.35)
+	mk("UIPadding", {
+		PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+	}, noteCard)
+	local noteLbl = mk("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = FONT_REG,
+		TextSize = 11,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.Sub,
+		ZIndex = 23,
+	}, noteCard)
+	bindText(noteLbl, "netNote")
 end
 
 -- ============================================================================
--- ВКЛАДКА 3: ОПТИМИЗАТОР ГРАФИКИ (ПРЕСЕТЫ + FRM + ОБРАТИМЫЕ ПЕРЕКЛЮЧАТЕЛИ)
+-- ВКЛАДКА 3: ОПТИМИЗАТОР ГРАФИКИ
 -- ============================================================================
 local function buildBoostTab()
 	local page = makePage("boost")
@@ -2941,7 +3140,7 @@ local function buildBoostTab()
 			local b = UI.presetBtns[pd.id]
 			if b then
 				local act = (CFG.Preset == pd.id)
-				tw(b, 0.14, {
+				tw(b, true, {
 					BackgroundColor3 = act and C.Accent or C.Card,
 					TextColor3 = act and C.DarkText or C.Text,
 				})
@@ -2977,7 +3176,6 @@ local function buildBoostTab()
 	end
 	paintPresets()
 
-	-- Дальность и качество рендера FRM (через FFlag)
 	addSectionHeader(page, "frmTitle", 3)
 
 	local frmRow = mk("Frame", {
@@ -3000,7 +3198,7 @@ local function buildBoostTab()
 			if b then
 				local act = (CFG.FrmLevel == v)
 				b.Text = (v == 0) and tr("frmAuto") or ("L" .. tostring(v))
-				tw(b, 0.14, {
+				tw(b, true, {
 					BackgroundColor3 = act and C.Accent or C.Card,
 					TextColor3 = act and C.DarkText or C.Text,
 				})
@@ -3034,7 +3232,6 @@ local function buildBoostTab()
 	end
 	paintFrmButtons()
 
-	-- Строка статуса сканера + кнопка пересканирования
 	local scanBar = mk("Frame", {
 		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = C.CardAlt,
@@ -3071,11 +3268,9 @@ local function buildBoostTab()
 
 	onScanStatusChanged = function()
 		if State.scanning then
-			scanLbl.TextColor3 = C.Accent
-			scanLbl.Text = string.format(tr("scanning"), State.scanProgress)
+			setTxt(scanLbl, string.format(tr("scanning"), State.scanProgress), C.Accent)
 		else
-			scanLbl.TextColor3 = C.Sub
-			scanLbl.Text = string.format(tr("scanReady"), State.processedCount)
+			setTxt(scanLbl, string.format(tr("scanReady"), State.processedCount), C.Sub)
 		end
 	end
 	onScanStatusChanged()
@@ -3113,12 +3308,13 @@ local function buildBoostTab()
 		return CFG.WatchNewObjects
 	end, function(val)
 		CFG.WatchNewObjects = val
+		Boost.syncWatchers()
 		saveConfig()
 	end)
 end
 
 -- ============================================================================
--- ВКЛАДКА 4: HUD, ДИАГНОСТИКА И ВЫГРУЗКА
+-- ВКЛАДКА 4: HUD, ЧЕСТНАЯ ДИАГНОСТИКА И ВЫГРУЗКА
 -- ============================================================================
 local stopAll
 
@@ -3180,7 +3376,7 @@ local function buildHudTab()
 			local sc = SCALES[i]
 			local b = UI.scaleBtns[i]
 			local act = math.abs(CFG.HudScale - sc) < 0.02
-			tw(b, 0.14, {
+			tw(b, true, {
 				BackgroundColor3 = act and C.Accent or C.Card,
 				TextColor3 = act and C.DarkText or C.Text,
 			})
@@ -3281,15 +3477,15 @@ local function buildHudTab()
 		local cam = workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.zero
 		local capRead = Unlocker.readCap()
-		local capStr = capRead ~= nil and tostring(capRead) or "n/a"
+		local capStr = capRead ~= nil and tostring(capRead) or "N/A"
 		local jobShort = type(game.JobId) == "string" and #game.JobId >= 8 and game.JobId:sub(1, 8) or "local"
-		diagLbl.Text = table.concat({
+		setTxt(diagLbl, table.concat({
 			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr,
 			"setfflag: " .. yn(Env.setfflag ~= nil) .. " (" .. tostring(State.activeNetFlags + State.activeGfxFlags) .. " active)",
 			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil),
-			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  SaveCfg: " .. yn(Env.canFile),
+			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  OS CPU%: N/A (Luau)",
 			string.format("Screen: %dx%d  |  Server: %s", math.floor(vp.X), math.floor(vp.Y), jobShort),
-		}, "\n")
+		}, "\n"))
 	end
 
 	local unloadBtn = mk("TextButton", {
@@ -3329,7 +3525,7 @@ buildBoostTab()
 buildHudTab()
 
 -- ============================================================================
--- Управление окном, сменой языка и полной выгрузкой
+-- Управление окном, сменой языка и полной очисткой ресурсов
 -- ============================================================================
 setMenuOpen = function(open)
 	State.menuOpen = open
@@ -3360,24 +3556,31 @@ bind(UI.langBtn.Activated, function()
 		b.lbl.Text = tr(b.key)
 	end
 	if paintCapButtons then paintCapButtons() end
-	if paintMtuButtons then paintMtuButtons() end
 	if paintFrmButtons then paintFrmButtons() end
 	if updateApiBanner then updateApiBanner() end
 	if updateNetBanner then updateNetBanner() end
 	if updateDiagCard then updateDiagCard() end
 	if onScanStatusChanged then onScanStatusChanged() end
+	if Bench.onUpdate then Bench.onUpdate() end
 	saveConfig()
 end)
 
 stopAll = function(restoreVisuals)
 	if not State.alive then return end
 	State.alive = false
+	Bench.active = false
 	saveConfigNow()
 
 	if State.afk3dOff then
-		pcall(function() RunService:Set3dRenderingEnabled(true) end)
+		pcall(RunService.Set3dRenderingEnabled, RunService, true)
 	end
-
+	if State.camConn then State.camConn:Disconnect(); State.camConn = nil end
+	if State.dragMoveConn then State.dragMoveConn:Disconnect(); State.dragMoveConn = nil end
+	if State.dragEndConn then State.dragEndConn:Disconnect(); State.dragEndConn = nil end
+	for i = 1, #State.serverConns do
+		pcall(function() State.serverConns[i]:Disconnect() end)
+	end
+	table.clear(State.serverConns)
 	for i = 1, #State.conns do
 		pcall(function() State.conns[i]:Disconnect() end)
 	end
@@ -3388,18 +3591,20 @@ stopAll = function(restoreVisuals)
 		NetOpt.restore()
 		Boost.restoreAll()
 		FFlagMgr.resetAll()
+	else
+		if queueHbConn then queueHbConn:Disconnect(); queueHbConn = nil end
+		if wsAddedConn then wsAddedConn:Disconnect(); wsAddedConn = nil end
+		if lightAddedConn then lightAddedConn:Disconnect(); lightAddedConn = nil end
 	end
 
-	if _G.UnicraseFPS_Stop == stopAll then
-		_G.UnicraseFPS_Stop = nil
-	end
+	if _G.UnicraseFPS_Stop == stopAll then _G.UnicraseFPS_Stop = nil end
 	pcall(function() UI.gui:Destroy() end)
 end
 
 _G.UnicraseFPS_Stop = stopAll
 
 -- ============================================================================
--- Авто-удержание при возврате в приложение + главный цикл телеметрии (4 Гц)
+-- Авто-удержание + адаптивный цикл телеметрии (2 Гц при свёрнутом меню / 4 Гц при открытом)
 -- ============================================================================
 bind(UserInputService.WindowFocused, function()
 	if not State.alive then return end
@@ -3410,46 +3615,48 @@ bind(UserInputService.WindowFocused, function()
 end)
 
 local function renderTelemetry()
-	local fpsInt = math.floor(Metrics.fps + 0.5)
+	local curInt = math.floor(Metrics.curFps + 0.5)
+	local avgInt = math.floor(Metrics.avgFps + 0.5)
 	local lowInt = math.floor(Metrics.low1Fps + 0.5)
 	local pingInt = math.floor(Metrics.pingMs + 0.5)
 	local jitterInt = math.floor(Metrics.jitterMs + 0.5)
 	local ramInt = math.floor(Metrics.ramMb + 0.5)
-	local fCol = fpsColor(Metrics.fps)
+	local fCol = fpsColor(Metrics.curFps)
 	local pCol = pingColor(Metrics.pingMs)
 
-	UI.hudDot.BackgroundColor3 = fCol
-	UI.hudFpsLbl.Text = fpsInt .. " FPS"
-	UI.hudFpsLbl.TextColor3 = fCol
-	if CFG.HudExtra then
-		UI.hudMsLbl.Text = string.format("%.1fms", Metrics.frameMs)
-		UI.hudPingLbl.Text = pingInt .. "ms"
-		UI.hudPingLbl.TextColor3 = pCol
+	if CFG.ShowHud then
+		if UI.hudDot.BackgroundColor3 ~= fCol then UI.hudDot.BackgroundColor3 = fCol end
+		setTxt(UI.hudFpsLbl, curInt .. " FPS", fCol)
+		if CFG.HudExtra then
+			setTxt(UI.hudMsLbl, string.format("%.1fms", Metrics.frameMs))
+			setTxt(UI.hudPingLbl, pingInt .. "ms", pCol)
+		end
 	end
 
 	if State.afk3dOff then
-		UI.afkStatsLbl.Text = string.format("%d FPS · %d ms · %d MB", fpsInt, pingInt, ramInt)
+		setTxt(UI.afkStatsLbl, string.format("%d FPS · %d ms · %d MB", curInt, pingInt, ramInt))
 	end
 
 	if not State.menuOpen then return end
 
-	UI.headerFpsBadge.Text = tostring(fpsInt)
-	UI.headerFpsBadge.TextColor3 = fCol
+	setTxt(UI.headerFpsBadge, tostring(curInt), fCol)
 
 	if State.activeTab == "fps" then
-		UI.tileFps.Text = tostring(fpsInt)
-		UI.tileFps.TextColor3 = fCol
-		UI.tileMs.Text = string.format("%.1f", Metrics.frameMs)
-		UI.tileLow.Text = tostring(lowInt)
-		UI.tileLow.TextColor3 = fpsColor(Metrics.low1Fps)
-		UI.tilePing.Text = tostring(pingInt)
-		UI.tilePing.TextColor3 = pCol
-		UI.tileRam.Text = tostring(ramInt)
+		updateApiBanner()
+		setTxt(UI.tileCurFps, tostring(curInt), fCol)
+		setTxt(UI.tileAvgFps, tostring(avgInt), fpsColor(Metrics.avgFps))
+		setTxt(UI.tileLow, tostring(lowInt), fpsColor(Metrics.low1Fps))
+		setTxt(UI.tileMs, string.format("%.1f", Metrics.frameMs))
+		setTxt(UI.tileStdMs, string.format("±%.1f/%d", Metrics.frameStdMs, Metrics.stutters),
+			Metrics.stutters == 0 and C.Green or (Metrics.stutters <= 3 and C.Yellow or C.Red))
+		setTxt(UI.tileInput, Metrics.inputToFrameMs and string.format("%.1fms", Metrics.inputToFrameMs) or "--", C.Accent)
+		setTxt(UI.tileHb, Metrics.hbMs and string.format("%.1f", Metrics.hbMs) or "N/A", C.Sub)
+		setTxt(UI.tileRam, tostring(ramInt))
 
 		if CFG.ShowGraph then
 			local scaleTop = math.max(65, Metrics.maxFps * 1.15, (CFG.TargetFps > 0 and CFG.TargetFps or 120))
 			UI.fpsRefLine.Position = UDim2.new(0, 0, 1 - math.clamp(60 / scaleTop, 0.05, 0.95), 0)
-			UI.fpsRangeLbl.Text = string.format("min %d · max %d", math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5))
+			setTxt(UI.fpsRangeLbl, string.format("min %d · max %d", math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5)))
 
 			local hIdx = Metrics.histIdx
 			for i = 1, GRAPH_POINTS do
@@ -3461,19 +3668,15 @@ local function renderTelemetry()
 			end
 		end
 	elseif State.activeTab == "net" then
-		local totalLat = math.floor(Metrics.frameMs + Metrics.pingMs * 0.5 + 0.5)
-		UI.netTilePing.Text = tostring(pingInt)
-		UI.netTilePing.TextColor3 = pCol
-		UI.netTileJitter.Text = tostring(jitterInt)
-		UI.netTileJitter.TextColor3 = jitterInt <= 12 and C.Green or (jitterInt <= 30 and C.Yellow or C.Red)
-		UI.netTileTotal.Text = totalLat .. "ms"
-		UI.netTileTotal.TextColor3 = totalLat <= 55 and C.Green or (totalLat <= 95 and C.Yellow or C.Red)
-		UI.netTileIn.Text = string.format("%.0f", Metrics.recvKbps)
-		UI.netTileOut.Text = string.format("%.0f", Metrics.sendKbps)
+		setTxt(UI.netTilePing, tostring(pingInt), pCol)
+		setTxt(UI.netTileJitter, tostring(jitterInt), jitterInt <= 12 and C.Green or (jitterInt <= 30 and C.Yellow or C.Red))
+		setTxt(UI.netTileSpikes, tostring(Metrics.pingSpikes), Metrics.pingSpikes == 0 and C.Green or C.Yellow)
+		setTxt(UI.netTileIn, string.format("%.0f", Metrics.recvKbps))
+		setTxt(UI.netTileOut, string.format("%.0f", Metrics.sendKbps))
 
 		if CFG.ShowGraph then
 			local scaleTop = math.max(120, Metrics.maxPing * 1.15)
-			UI.pingRangeLbl.Text = string.format("min %d · max %d ms", math.floor(Metrics.minPing + 0.5), math.floor(Metrics.maxPing + 0.5))
+			setTxt(UI.pingRangeLbl, string.format("min %d · max %d ms", math.floor(Metrics.minPing + 0.5), math.floor(Metrics.maxPing + 0.5)))
 			local hIdx = Metrics.histIdx
 			for i = 1, GRAPH_POINTS do
 				local sampleIdx = ((hIdx + i - 1) % GRAPH_POINTS) + 1
@@ -3489,17 +3692,19 @@ local function renderTelemetry()
 end
 
 task.spawn(function()
-	local tickCount = 0
+	local elapsedWatchdog = 0
+	local elapsedRepl = 0
 	while State.alive do
-		task.wait(0.25)
+		local step = (State.menuOpen or Bench.active) and 0.25 or 0.50
+		task.wait(step)
 		if not State.alive then break end
-		tickCount += 1
 
 		recomputeMetrics()
 		renderTelemetry()
 
-		-- Watchdog раз в 3 секунды
-		if CFG.AutoReapply and CFG.Enabled and (tickCount % 12 == 0) then
+		elapsedWatchdog += step
+		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 3.0 then
+			elapsedWatchdog = 0
 			local cur = Unlocker.readCap()
 			if cur == nil then
 				Unlocker.apply()
@@ -3509,26 +3714,22 @@ task.spawn(function()
 			end
 		end
 
-		-- Удержание IncomingReplicationLag = 0 раз в 6 секунд
-		if CFG.NetEnabled and CFG.NetZeroReplicationLag and Env.networkSettings and (tickCount % 24 == 0) then
-			pcall(function()
-				if Env.networkSettings.IncomingReplicationLag ~= 0 then
-					Env.networkSettings.IncomingReplicationLag = 0
-				end
-			end)
+		elapsedRepl += step
+		if CFG.NetEnabled and CFG.NetZeroReplicationLag and Env.networkSettings and elapsedRepl >= 6.0 then
+			elapsedRepl = 0
+			pcall(setReplLag, 0)
 		end
 
-		-- Адаптивный авто-буст при просадках FPS
 		if CFG.AdaptiveBoost and not State.afk3dOff and not State.scanning then
 			local goal = (CFG.Enabled and CFG.TargetFps > 0) and math.min(CFG.TargetFps, 120) or 60
-			if Metrics.fps < goal * 0.72 then
-				State.adaptiveLowTime += 0.25
+			if Metrics.avgFps < goal * 0.72 then
+				State.adaptiveLowTime += step
 				if State.adaptiveLowTime >= 5.0 then
 					State.adaptiveLowTime = 0
 					local nextPreset = nil
 					if CFG.Preset == "off" then nextPreset = "balanced"
 					elseif CFG.Preset == "balanced" then nextPreset = "ultra"
-					elseif CFG.Preset == "ultra" and Metrics.fps < 32 then nextPreset = "potato" end
+					elseif CFG.Preset == "ultra" and Metrics.avgFps < 32 then nextPreset = "potato" end
 					if nextPreset then
 						Boost.applyPreset(nextPreset)
 						if paintPresets then paintPresets() end
@@ -3540,7 +3741,7 @@ task.spawn(function()
 					end
 				end
 			else
-				State.adaptiveLowTime = math.max(0, State.adaptiveLowTime - 0.5)
+				State.adaptiveLowTime = math.max(0, State.adaptiveLowTime - step * 2)
 			end
 		end
 	end
