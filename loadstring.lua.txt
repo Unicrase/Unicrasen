@@ -1,4 +1,4 @@
--- UNICRASE FPS — Maximum FPS & Ultra-Smooth Anti-Freeze (v2.2.1 Mobile Audited)
+-- UNICRASE FPS — Maximum FPS & Ultra-Smooth Anti-Freeze (v2.3.0 Mobile)
 -- Лёгкий, 100% честный и обратимый FPS Unlocker + Анти-фриз + Оптимизатор графики + Мониторинг сети + A/B Бенчмарк для Android / iOS
 -- Запуск: loadstring(game:HttpGet("..."))()
 
@@ -302,6 +302,7 @@ local L = {
 		toastSlotSaved = "Профиль %d сохранён",
 		toastSlotLoaded = "Профиль %d загружен",
 		toastSlotEmpty = "Профиль %d пуст",
+		toastTpFail = "Переход не удался: %s",
 		yes = "Да",
 		no = "Нет",
 	},
@@ -476,6 +477,7 @@ local L = {
 		toastSlotSaved = "Profile %d saved",
 		toastSlotLoaded = "Profile %d loaded",
 		toastSlotEmpty = "Profile %d is empty",
+		toastTpFail = "Server join failed: %s",
 		yes = "Yes",
 		no = "No",
 	},
@@ -1011,6 +1013,8 @@ local State = {
 	activeMethod = "none",
 	lastAppliedValue = nil,
 	capAppliedAt = 0,
+	reapplyCount = 0,
+	lastKeepAliveAt = 0,
 	pacingCap = nil,
 	pacingBadTime = 0,
 	pacingGoodTime = 0,
@@ -1263,35 +1267,47 @@ end
 
 -- Сверхлёгкое удержание лимита: мгновенно ловит сброс TaskSchedulerTargetFps / setfpscap обратно в 60 со стороны Roblox/Android
 function Unlocker.keepAlive()
-	if not State.alive or not CFG.Enabled then return false end
+	if not State.alive or not CFG.Enabled or State.afk3dOff then return false end
+	local now = os.clock()
 	local target = Unlocker.scheduledCap()
 	local capArg = (target == 0) and (State.workingUncapped or 999) or target
 	local flagVal = tostring(target == 0 and 999 or target)
 	local need = false
+	local detectedReset = false
 
 	local cur = Unlocker.readCap()
 	if cur ~= nil and math.abs(cur - capArg) > 1.5 then
 		need = true
+		detectedReset = true
 	end
 
 	if not need and Env.getfflag then
 		local ok1, v1 = pcall(Env.getfflag, "DFIntTaskSchedulerTargetFps")
-		if ok1 and v1 ~= nil and not fflagValuesMatch(v1, flagVal) then need = true end
+		if ok1 and v1 ~= nil and not fflagValuesMatch(v1, flagVal) then
+			need = true
+			detectedReset = true
+		end
 		if not need then
 			local ok2, v2 = pcall(Env.getfflag, "TaskSchedulerTargetFps")
-			if ok2 and v2 ~= nil and not fflagValuesMatch(v2, flagVal) then need = true end
+			if ok2 and v2 ~= nil and not fflagValuesMatch(v2, flagVal) then
+				need = true
+				detectedReset = true
+			end
 		end
 	end
 
 	if not need and (target == 0 or target > 60) and Metrics.curFps ~= nil and Metrics.curFps <= 63 then
 		need = true
+		detectedReset = true
 	end
 
-	if not need and cur == nil and Env.getfflag == nil then
+	-- Если нет ни getfpscap, ни getfflag, а FPS уже стабильно высокий — профилактическое подтверждение раз в 4 сек (0 лишних вызовов)
+	if not need and cur == nil and Env.getfflag == nil and (now - State.lastKeepAliveAt) >= 4.0 then
 		need = true
 	end
 
 	if not need then return false end
+	State.lastKeepAliveAt = now
 
 	if Env.setfpscap then pcall(Env.setfpscap, capArg) end
 	if Env.setfflag then
@@ -1300,6 +1316,9 @@ function Unlocker.keepAlive()
 		end
 		FFlagMgr.set("TaskSchedulerTargetFps", flagVal, true)
 		FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal, true)
+	end
+	if detectedReset then
+		State.reapplyCount += 1
 	end
 	return true
 end
@@ -1463,11 +1482,14 @@ function NetOpt.scanBestServers(onDone)
 					local ping = tonumber(s.ping)
 					local sfps = tonumber(s.fps) or 60
 					if playing < lowestPlayingOnPage then lowestPlayingOnPage = playing end
-					if maxP > 0 and playing < maxP and ping and ping > 0 then
-						local score = ping + math.max(0, 58 - sfps) * 3
+					if maxP > 0 and playing < maxP then
+						local hasPing = (ping ~= nil and ping > 0)
+						local pingVal = hasPing and math.floor(ping + 0.5) or 0
+						local score = (hasPing and ping or 9999) + math.max(0, 58 - sfps) * 3
 						all[#all + 1] = {
 							id = s.id,
-							ping = math.floor(ping + 0.5),
+							ping = pingVal,
+							hasPing = hasPing,
 							fps = math.floor(sfps + 0.5),
 							playing = playing,
 							maxPlayers = maxP,
@@ -1486,8 +1508,10 @@ function NetOpt.scanBestServers(onDone)
 		end
 
 		table.sort(all, function(a, b)
+			if a.hasPing ~= b.hasPing then return a.hasPing end
 			if a.score ~= b.score then return a.score < b.score end
-			return a.ping < b.ping
+			if a.hasPing then return a.ping < b.ping end
+			return a.fps > b.fps
 		end)
 		State.allServers = all
 		local filtered = NetOpt.filterServers(CFG.ServerMinPlayers)
@@ -1548,6 +1572,21 @@ local wsAddedConn = nil
 local lightAddedConn = nil
 local onScanStatusChanged = nil
 local cachedLocalChar = LocalPlayer.Character
+bind(LocalPlayer.CharacterAdded, function(char)
+	cachedLocalChar = char
+end)
+
+function Boost.cachedCount()
+	local n = 0
+	for _ in pairs(Orig.parts) do n += 1 end
+	for _ in pairs(Orig.accParts) do n += 1 end
+	for _ in pairs(Orig.decals) do n += 1 end
+	for _ in pairs(Orig.fx) do n += 1 end
+	for _ in pairs(Orig.lights) do n += 1 end
+	for _ in pairs(Orig.postFx) do n += 1 end
+	for _ in pairs(Orig.atmo) do n += 1 end
+	return n
+end
 
 local function setHidden(inst, prop, val)
 	if Env.sethiddenproperty then
@@ -1672,7 +1711,10 @@ local function processInstance(inst)
 
 	if kind == 2 then
 		if CFG.NoParticles then
-			if Orig.fx[inst] == nil then Orig.fx[inst] = inst.Enabled end
+			if Orig.fx[inst] == nil then
+				if not inst.Enabled then return false end
+				Orig.fx[inst] = true
+			end
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.fx[inst] ~= nil then
@@ -1685,7 +1727,10 @@ local function processInstance(inst)
 
 	if kind == 3 then
 		if CFG.NoTextures then
-			if Orig.decals[inst] == nil then Orig.decals[inst] = inst.Transparency end
+			if Orig.decals[inst] == nil then
+				if inst.Transparency >= 1 then return false end
+				Orig.decals[inst] = inst.Transparency
+			end
 			if inst.Transparency ~= 1 then inst.Transparency = 1 end
 			return true
 		elseif Orig.decals[inst] ~= nil then
@@ -1698,7 +1743,10 @@ local function processInstance(inst)
 
 	if kind == 4 then
 		if CFG.NoDynamicLights then
-			if Orig.lights[inst] == nil then Orig.lights[inst] = inst.Enabled end
+			if Orig.lights[inst] == nil then
+				if not inst.Enabled then return false end
+				Orig.lights[inst] = true
+			end
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.lights[inst] ~= nil then
@@ -1711,7 +1759,10 @@ local function processInstance(inst)
 
 	if kind == 5 then
 		if CFG.NoPostFx then
-			if Orig.postFx[inst] == nil then Orig.postFx[inst] = inst.Enabled end
+			if Orig.postFx[inst] == nil then
+				if not inst.Enabled then return false end
+				Orig.postFx[inst] = true
+			end
 			if inst.Enabled then inst.Enabled = false end
 			return true
 		elseif Orig.postFx[inst] ~= nil then
@@ -2312,10 +2363,11 @@ local function finishBench()
 	local avgDt = Bench.sumDt / n
 	local var = math.max(0, (Bench.sumDtSq / n) - avgDt * avgDt)
 
-	-- Точный статистический 1% Low и P99 по отсортированным реальным кадрам (0 приближений)
+	-- Точный статистический 1% Low, P99 и адаптивные микрофризы по отсортированным реальным кадрам (единая методика с HUD)
 	local count = math.min(Bench.dtsCount, #Bench.dts)
 	local lowDt = avgDt
 	local p99Ms = avgDt * 1000
+	local adaptiveStut = Bench.stutters
 	if count > 0 then
 		table.sort(Bench.dts)
 		local k = math.max(1, math.ceil(count * 0.01))
@@ -2325,6 +2377,12 @@ local function finishBench()
 		end
 		lowDt = sumWorst / k
 		p99Ms = Bench.dts[math.max(1, math.min(count, math.ceil(count * 0.99)))] * 1000
+		local stutThresh = math.max(avgDt * 2.0, 0.025)
+		local sCnt = 0
+		for i = count, 1, -1 do
+			if Bench.dts[i] > stutThresh then sCnt += 1 else break end
+		end
+		adaptiveStut = sCnt
 	end
 	table.clear(Bench.dts)
 	Bench.dtsCount = 0
@@ -2337,8 +2395,8 @@ local function finishBench()
 		avgMs = avgDt * 1000,
 		stdMs = math.sqrt(var) * 1000,
 		p99Ms = p99Ms,
-		stutters = Bench.stutters,
-		avgPing = Bench.pingCount > 0 and (Bench.pingSum / Bench.pingCount) or 0,
+		stutters = adaptiveStut,
+		avgPing = Bench.pingCount > 0 and (Bench.pingSum / Bench.pingCount) or nil,
 		maxRam = Bench.maxRam,
 	}
 	if Bench.slot == "A" then
@@ -3221,10 +3279,16 @@ do
 	end)
 end
 
--- Экран AFK
+-- Экран AFK (выключает 3D рендер + временно снижает FPS до 20 для максимального охлаждения и мгновенно возвращает цель при выходе)
 local function setAfk3d(off)
 	State.afk3dOff = off
 	pcall(RunService.Set3dRenderingEnabled, RunService, not off)
+	if off then
+		if Env.setfpscap then pcall(Env.setfpscap, 20) end
+	else
+		State.ignoreSpikeUntil = os.clock() + 0.65
+		Unlocker.apply()
+	end
 	UI.afkOverlay.Visible = off
 	refreshAllControls()
 end
@@ -3952,17 +4016,19 @@ local function buildFpsTab()
 		if Bench.runA then
 			local a = Bench.runA
 			local p99a = a.p99Ms and string.format(" · P99 %.1fms", a.p99Ms) or ""
+			local pingA = (a.avgPing and a.avgPing > 0) and string.format("%.0fms ping", a.avgPing) or "N/A ping"
 			lines[#lines + 1] = string.format(
-				"A: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %.0fms ping · %.0fMB",
-				a.avgFps, a.minFps, a.maxFps, a.low1Fps, a.avgMs, a.stdMs, p99a, a.stutters, a.avgPing, a.maxRam
+				"A: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %s · %.0fMB",
+				a.avgFps, a.minFps, a.maxFps, a.low1Fps, a.avgMs, a.stdMs, p99a, a.stutters, pingA, a.maxRam
 			)
 		end
 		if Bench.runB then
 			local b = Bench.runB
 			local p99b = b.p99Ms and string.format(" · P99 %.1fms", b.p99Ms) or ""
+			local pingB = (b.avgPing and b.avgPing > 0) and string.format("%.0fms ping", b.avgPing) or "N/A ping"
 			lines[#lines + 1] = string.format(
-				"B: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %.0fms ping · %.0fMB",
-				b.avgFps, b.minFps, b.maxFps, b.low1Fps, b.avgMs, b.stdMs, p99b, b.stutters, b.avgPing, b.maxRam
+				"B: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %s · %.0fMB",
+				b.avgFps, b.minFps, b.maxFps, b.low1Fps, b.avgMs, b.stdMs, p99b, b.stutters, pingB, b.maxRam
 			)
 		end
 		if Bench.runA and Bench.runB then
@@ -3970,9 +4036,11 @@ local function buildFpsTab()
 			local dLow = Bench.runB.low1Fps - Bench.runA.low1Fps
 			local dMs = Bench.runB.avgMs - Bench.runA.avgMs
 			local dStut = Bench.runB.stutters - Bench.runA.stutters
+			local dP99 = (Bench.runA.p99Ms and Bench.runB.p99Ms)
+				and string.format(" | P99 %+.1fms", Bench.runB.p99Ms - Bench.runA.p99Ms) or ""
 			lines[#lines + 1] = string.format(
-				"Δ(B-A): %+.1f FPS | 1%%Low %+.1f | Frame %+.1fms | Stut %+d",
-				dFps, dLow, dMs, dStut
+				"Δ(B-A): %+.1f FPS | 1%%Low %+.1f | Frame %+.1fms%s | Stut %+d",
+				dFps, dLow, dMs, dP99, dStut
 			)
 		end
 		if #lines > 0 then
@@ -4434,8 +4502,10 @@ local function buildNetTab()
 				Font = FONT_MONO,
 				TextSize = 11,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				TextColor3 = pingColor(srv.ping),
-				Text = string.format("#%d · API ~%dms · %d FPS · %d/%d", i, srv.ping, srv.fps, srv.playing, srv.maxPlayers),
+				TextColor3 = srv.hasPing and pingColor(srv.ping) or C.Sub,
+				Text = srv.hasPing
+					and string.format("#%d · API ~%dms · %d FPS · %d/%d", i, srv.ping, srv.fps, srv.playing, srv.maxPlayers)
+					or string.format("#%d · API N/A · %d FPS · %d/%d", i, srv.fps, srv.playing, srv.maxPlayers),
 				ZIndex = 25,
 			}, item)
 
@@ -5169,9 +5239,9 @@ local function buildHudTab()
 		local restoreStr = (Env.getfflag ~= nil and unrFlags == 0) and "Exact"
 			or (unrFlags > 0 and ("Partial (" .. tostring(unrFlags) .. " unknown)") or "Unverified")
 		setTxt(diagLbl, table.concat({
-			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr,
+			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr .. "  |  Re-pins: " .. tostring(State.reapplyCount),
 			"setfflag: " .. flagInfo .. "  |  Restore: " .. restoreStr,
-			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil),
+			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil) .. "  |  Gfx cache: " .. tostring(Boost.cachedCount()),
 			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. (Env.canFile and "File" or "RAM") .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
 			string.format("Screen: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
 		}, "\n"))
@@ -5344,9 +5414,16 @@ bind(UserInputService.WindowFocused, function()
 	if not State.alive then return end
 	State.ignoreSpikeUntil = os.clock() + 0.65
 	task.defer(function()
-		if CFG.Enabled and CFG.AutoReapply then Unlocker.apply() end
+		if CFG.Enabled and CFG.AutoReapply and not State.afk3dOff then Unlocker.apply() end
 		if CFG.NetEnabled then NetOpt.apply() end
 	end)
+end)
+
+bind(TeleportService.TeleportInitFailed, function(player, result, msg)
+	if not State.alive or player ~= LocalPlayer then return end
+	local reason = (type(msg) == "string" and #msg > 0) and msg or tostring(result and result.Name or result or "error")
+	if #reason > 44 then reason = reason:sub(1, 44) .. "..." end
+	showToast(string.format(tr("toastTpFail"), reason))
 end)
 
 local function renderTelemetry()
@@ -5421,7 +5498,8 @@ local function renderTelemetry()
 				local eff = Unlocker.effectiveTarget()
 				local scaleTop = math.max(65, Metrics.maxFps * 1.15, (eff > 0 and eff or 120))
 				UI.fpsRefLine.Position = UDim2.new(0, 0, 1 - math.clamp(60 / scaleTop, 0.05, 0.95), 0)
-				setTxt(UI.fpsRangeLbl, string.format("min %d · max %d", math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5)))
+				local p99Txt = Metrics.p99Ms and string.format(" · P99 %.1fms", Metrics.p99Ms) or ""
+				setTxt(UI.fpsRangeLbl, string.format("min %d · max %d%s", math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5), p99Txt))
 
 				local hIdx = Metrics.histIdx
 				for i = 1, GRAPH_POINTS do
