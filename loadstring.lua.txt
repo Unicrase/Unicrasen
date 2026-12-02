@@ -1261,6 +1261,49 @@ function Unlocker.apply()
 	State.capAppliedAt = os.clock()
 end
 
+-- Сверхлёгкое удержание лимита: мгновенно ловит сброс TaskSchedulerTargetFps / setfpscap обратно в 60 со стороны Roblox/Android
+function Unlocker.keepAlive()
+	if not State.alive or not CFG.Enabled then return false end
+	local target = Unlocker.scheduledCap()
+	local capArg = (target == 0) and (State.workingUncapped or 999) or target
+	local flagVal = tostring(target == 0 and 999 or target)
+	local need = false
+
+	local cur = Unlocker.readCap()
+	if cur ~= nil and math.abs(cur - capArg) > 1.5 then
+		need = true
+	end
+
+	if not need and Env.getfflag then
+		local ok1, v1 = pcall(Env.getfflag, "DFIntTaskSchedulerTargetFps")
+		if ok1 and v1 ~= nil and not fflagValuesMatch(v1, flagVal) then need = true end
+		if not need then
+			local ok2, v2 = pcall(Env.getfflag, "TaskSchedulerTargetFps")
+			if ok2 and v2 ~= nil and not fflagValuesMatch(v2, flagVal) then need = true end
+		end
+	end
+
+	if not need and (target == 0 or target > 60) and Metrics.curFps ~= nil and Metrics.curFps <= 63 then
+		need = true
+	end
+
+	if not need and cur == nil and Env.getfflag == nil then
+		need = true
+	end
+
+	if not need then return false end
+
+	if Env.setfpscap then pcall(Env.setfpscap, capArg) end
+	if Env.setfflag then
+		if target == 0 or target > 240 then
+			FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", true)
+		end
+		FFlagMgr.set("TaskSchedulerTargetFps", flagVal, true)
+		FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal, true)
+	end
+	return true
+end
+
 function Unlocker.restore()
 	if Env.setfpscap then pcall(Env.setfpscap, 60) end
 	FFlagMgr.reset("TaskSchedulerTargetFps")
@@ -5458,7 +5501,6 @@ end
 task.spawn(function()
 	local PACING_TIERS = {30, 45, 60, 90, 120, 144, 240}
 	local elapsedWatchdog = 0
-	local elapsedNoRead = 0
 	local elapsedRepl = 0
 	while State.alive do
 		local step = (State.menuOpen or Bench.active) and 0.25 or (CFG.ShowHud and 0.50 or 1.0)
@@ -5469,26 +5511,9 @@ task.spawn(function()
 		renderTelemetry()
 
 		elapsedWatchdog += step
-		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 3.0 then
+		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 1.0 then
 			elapsedWatchdog = 0
-			local sched = Unlocker.scheduledCap()
-			local expected = (sched == 0) and (State.workingUncapped or 0) or sched
-			local cur = Unlocker.readCap()
-			local stuckAt60 = (sched == 0 or sched > 60)
-				and Metrics.avgFps ~= nil and Metrics.avgFps <= 62
-				and (os.clock() - State.capAppliedAt) >= 6.0
-			if cur == nil then
-				elapsedNoRead += 3.0
-				if stuckAt60 or elapsedNoRead >= 24.0 then
-					elapsedNoRead = 0
-					Unlocker.apply()
-				end
-			else
-				elapsedNoRead = 0
-				if math.abs(cur - expected) > 1.5 or stuckAt60 then
-					Unlocker.apply()
-				end
-			end
+			Unlocker.keepAlive()
 		end
 
 		elapsedRepl += step
