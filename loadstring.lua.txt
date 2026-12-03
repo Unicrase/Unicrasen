@@ -1,5 +1,6 @@
--- UNICRASE FPS — Maximum FPS & Ultra-Smooth Anti-Freeze (v2.3.1 Mobile)
--- Лёгкий, 100% честный и обратимый FPS Unlocker + Анти-фриз + Оптимизатор графики + Мониторинг сети + A/B Бенчмарк для Android / iOS
+-- UNICRASE FPS — FPS target requester + RenderStepped telemetry (v2.4.0 Mobile)
+-- API request, API readback, RenderStepped cadence and display-present FPS are reported separately.
+-- Display-present FPS is not exposed by supported Luau APIs; executor API effects remain unverified unless read back.
 -- Запуск: loadstring(game:HttpGet("..."))()
 
 if not game:IsLoaded() then
@@ -141,32 +142,34 @@ local L = {
 		tabHud = "HUD",
 
 		masterUnlock = "Разблокировка FPS",
-		masterUnlockDesc = "Снимает лимит 60 FPS через setfpscap и FFlags",
-		turboBtn = "Режим 120 FPS + Мин. задержка (1 тап)",
-		turboActive = "Применено: 120 FPS + оптимизация задержки",
+		masterUnlockDesc = "Запрашивает целевой лимит через доступные API; вызов не подтверждает фактический FPS.",
+		turboBtn = "Запрос 120 FPS + настройки (1 тап)",
+		turboActive = "Запрошена цель 120 FPS; фактический RenderStepped FPS отображается отдельно",
 		targetTitle = "ЦЕЛЕВОЙ ЛИМИТ FPS (120 ГЦ РЕКОМЕНДОВАНО)",
 		maxLabel = "MAX",
-		statCurFps = "ТЕК. FPS",
-		statAvgFps = "СР. FPS",
+		statCurFps = "RENDER FPS",
+		statAvgFps = "СР. RENDER FPS",
 		statLow = "1% LOW",
-		statMs = "КАДР мс",
+		statMs = "СР. КАДР мс",
 		statJitterFt = "±МС / ЛАГ",
 		statInput = "ВВОД→КАДР",
 		statHb = "HB мс",
 		statRam = "ОЗУ МБ",
-		graphTitle = "ГРАФИК FPS (РЕАЛЬНОЕ ВРЕМЯ)",
-		autoReapply = "Авто-удержание лимита",
-		autoReapplyDesc = "Возвращает лимит после сворачивания и сбросов",
+		graphTitle = "RENDER FPS (RenderStepped; не FPS дисплея)",
+		fpsRangeFmt = "срез min %d · max %d",
+		fpsP99Fmt = " · P99 raw 5с %.1fмс",
+		autoReapply = "Ограниченное повторение запроса",
+		autoReapplyDesc = "Проверяет доступный readback; без него делает не больше 3 повторов на одну цель и не чаще раза в 5 с. Новый лимит начинает новую серию.",
 		vsyncHeadroom = "Буфер под VSync (+6 FPS, опц.)",
 		vsyncHeadroomDesc = "Опциональный запас +6 (120→126) для теста VSync; выключено по умолчанию",
 		smoothPacing = "Анти-фриз стабилизатор кадров",
 		smoothPacingDesc = "Опционально снижает лимит при >15 с сильных просадок (пол 60 FPS для 120 Гц)",
 		adaptiveBoost = "Адаптивный авто-буст",
 		adaptiveBoostDesc = "Усиливает оптимизацию при длительных просадках",
-		afkMode = "AFK режим (выкл. 3D рендер)",
-		afkModeDesc = "Снижает нагрев и расход батареи почти до 0",
-		afkWakeTitle = "3D РЕНДЕР ОТКЛЮЧЁН",
-		afkWakeSub = "Охлаждение активно · Коснись экрана чтобы вернуться",
+		afkMode = "AFK режим (запрос отключения 3D)",
+		afkModeDesc = "Запрашивает отключение 3D-рендера; фактический эффект и снижение расхода не измеряются.",
+		afkWakeTitle = "AFK POWER MODE · ЗАПРОС",
+		afkWakeSub = "Эффект отключения рендера не подтверждён · Коснись экрана чтобы вернуться",
 		afkWakeBtn = "Вернуть 3D рендер",
 
 		benchTitle = "A/B БЕНЧМАРК (10 СЕК · ЧЕСТНЫЕ ЗАМЕРЫ)",
@@ -174,6 +177,7 @@ local L = {
 		benchBtnB = "Замер B (После)",
 		benchRunning = "Идёт замер: %d с...",
 		benchIdle = "Сделай замер A до настроек и B после в одной сцене",
+		benchNoSamples = "Недостаточно RenderStepped кадров; результат не рассчитан. Повтори замер в активной сцене.",
 
 		netMaster = "Клиентская оптимизация задержки",
 		netMasterDesc = "Уменьшает локальную очередь пакетов и фоновый трафик",
@@ -220,7 +224,7 @@ local L = {
 		rescan = "Пересканировать",
 		scanning = "Оптимизация: %d%%",
 		scanReady = "Обработано объектов: %d",
-		togglesTitle = "ТОНКАЯ НАСТРОЙКА (100% ОБРАТИМО)",
+		togglesTitle = "ТОЧЕЧНАЯ НАСТРОЙКА ГРАФИКИ",
 		noShadows = "Отключить тени (+ FFlag)",
 		noShadowsDesc = "GlobalShadows + CastShadow + RenderShadowIntensity=0",
 		noPostFx = "Убрать пост-эффекты (+ FFlag)",
@@ -260,17 +264,19 @@ local L = {
 		hudScale = "МАСШТАБ HUD",
 		resetHudPos = "Сбросить позицию HUD",
 		diagTitle = "ДИАГНОСТИКА API И ОГРАНИЧЕНИЯ",
-		tipMobile = "Ограничения Luau: ВВОД→КАДР измеряет ТОЛЬКО локальный шаг InputBegan→RenderStepped (не включает логику игры, тач-контроллер ОС и задержку матрицы экрана). OS CPU % недоступен. Без getfflag точный откат FFlag не гарантирован.",
+		tipMobile = "FPS считается по интервалам RenderStepped и не равен подтверждённой частоте кадров дисплея. Стандартный Luau не предоставляет readback фактической частоты обновления/представления экрана; проценты CPU ОС недоступны. FFlag восстановим только при известном исходном значении и подтверждённом readback.",
 		unloadBtn = "Выгрузить и восстановить всё",
 		unloadConfirm = "Нажми ещё раз для выгрузки",
 
-		statusConfirmed = "Подтверждено: %d FPS (цель %s) · %s",
-		statusMeasuring = "Измеряю реальный FPS...",
-		statusChecking = "Задано %s · проверяю реальный FPS (%d)...",
-		statusStabilized = "Стаб. %d (цель %s) · реально %d FPS · %s",
-		statusPending = "Цель %s · измерено %d FPS (проверь 120 Гц / VSync)",
-		statusStock = "Лимит 60 · измерено %d FPS",
-		statusNoApi = "Нет setfpscap/setfflag (только оптимизация)",
+		statusConfirmed = "Наблюдалось RenderStepped: %d FPS · цель %s · API %s",
+		statusMeasuring = "Ожидание актуальных интервалов RenderStepped...",
+		statusChecking = "API-запрос цели %s · RenderStepped %d FPS",
+		statusStabilized = "Активная цель %d (задано %s) · RenderStepped %d FPS · %s",
+		statusPending = "Цель %s · наблюдается RenderStepped %d FPS",
+		statusStock = "Запрос выключен · наблюдается RenderStepped %d FPS",
+		statusNoApi = "Нет доступного API для запроса лимита FPS",
+		statusNoFrames = "Нет актуальных кадров RenderStepped",
+		statusEvidence = "setfpscap: вызов без ошибки %s · readback совпал: %s · PERFORMANCE_OBSERVED RenderStepped: %s FPS / цель %s · display-present: N/A",
 		toastCap = "Целевой лимит FPS: %s",
 		toastPacing = "Анти-фриз стабилизатор: %d FPS",
 		toastPreset = "Пресет: %s",
@@ -316,32 +322,34 @@ local L = {
 		tabHud = "HUD",
 
 		masterUnlock = "FPS Unlocker",
-		masterUnlockDesc = "Removes 60 FPS cap via setfpscap & FFlags",
-		turboBtn = "120 FPS + Low Latency Preset (1 Tap)",
-		turboActive = "Applied: 120 FPS + Low Latency",
+		masterUnlockDesc = "Requests a target through available APIs; a returned call does not confirm actual FPS.",
+		turboBtn = "Request 120 FPS + settings (1 Tap)",
+		turboActive = "120 FPS target requested; measured RenderStepped cadence is shown separately",
 		targetTitle = "TARGET FPS CAP (120 HZ RECOMMENDED)",
 		maxLabel = "MAX",
-		statCurFps = "CUR FPS",
-		statAvgFps = "AVG FPS",
+		statCurFps = "RENDER FPS",
+		statAvgFps = "AVG RENDER FPS",
 		statLow = "1% LOW",
-		statMs = "FRAME ms",
+		statMs = "AVG FRAME ms",
 		statJitterFt = "±MS / STUT",
 		statInput = "IN→FRAME",
 		statHb = "HB ms",
 		statRam = "RAM MB",
-		graphTitle = "LIVE FPS GRAPH",
-		autoReapply = "Auto Re-Apply Cap",
-		autoReapplyDesc = "Re-applies cap after app switch or resets",
+		graphTitle = "RENDER FPS (RenderStepped; not display-present FPS)",
+		fpsRangeFmt = "sample min %d · max %d",
+		fpsP99Fmt = " · P99 raw 5s %.1fms",
+		autoReapply = "Limited request retries",
+		autoReapplyDesc = "Checks available readback; without it, makes at most 3 retries per target, no more than once per 5 seconds. A changed target starts a new retry budget.",
 		vsyncHeadroom = "VSync Headroom (+6 FPS, Opt-in)",
 		vsyncHeadroomDesc = "Optional +6 margin (120→126) for VSync testing; OFF by default",
 		smoothPacing = "Anti-Freeze Frame Pacer",
 		smoothPacingDesc = "Optional step-down after >15s severe drops (60 FPS floor for 120Hz)",
 		adaptiveBoost = "Adaptive Auto-Boost",
 		adaptiveBoostDesc = "Steps up optimization during sustained drops",
-		afkMode = "AFK Mode (Disable 3D Render)",
-		afkModeDesc = "Cuts GPU heat & battery drain near zero",
-		afkWakeTitle = "3D RENDERING PAUSED",
-		afkWakeSub = "Cooling saver active · Tap anywhere to resume",
+		afkMode = "AFK Mode (request 3D disable)",
+		afkModeDesc = "Requests 3D rendering off; the effect and power reduction are not measured.",
+		afkWakeTitle = "AFK POWER MODE · REQUESTED",
+		afkWakeSub = "Render disable effect is unverified · Tap to resume",
 		afkWakeBtn = "Resume 3D Render",
 
 		benchTitle = "A/B BENCHMARK (10s · MEASURED)",
@@ -349,6 +357,7 @@ local L = {
 		benchBtnB = "Run B (After)",
 		benchRunning = "Benchmarking: %ds...",
 		benchIdle = "Run A before tweaks and B after in the same scene",
+		benchNoSamples = "Not enough RenderStepped frames; no result calculated. Retry in an active scene.",
 
 		netMaster = "Client Latency Optimization",
 		netMasterDesc = "Reduces local packet queueing & background traffic",
@@ -395,7 +404,7 @@ local L = {
 		rescan = "Re-Scan Map",
 		scanning = "Optimizing: %d%%",
 		scanReady = "Processed objects: %d",
-		togglesTitle = "GRANULAR TWEAKS (100% REVERSIBLE)",
+		togglesTitle = "GRANULAR GRAPHICS SETTINGS",
 		noShadows = "Disable Shadows (+ FFlag)",
 		noShadowsDesc = "GlobalShadows + CastShadow + RenderShadowIntensity=0",
 		noPostFx = "Disable Post-FX (+ FFlag)",
@@ -435,17 +444,19 @@ local L = {
 		hudScale = "HUD SCALE",
 		resetHudPos = "Reset HUD Position",
 		diagTitle = "API DIAGNOSTICS & LIMITATIONS",
-		tipMobile = "Luau limits: IN→FRAME measures ONLY InputBegan→RenderStepped (excludes game action processing, OS touch digitizer lag & physical display scanout). OS CPU % is unavailable. Without getfflag, exact FFlag restore cannot be guaranteed.",
+		tipMobile = "FPS is calculated from RenderStepped intervals and is not verified display-present cadence. Standard Luau exposes no readback for actual display refresh/presentation rate; OS CPU utilization is unavailable. FFlags can only be restored when the original value is known and readback confirms restoration.",
 		unloadBtn = "Unload & Restore Everything",
 		unloadConfirm = "Tap again to confirm unload",
 
-		statusConfirmed = "Confirmed: %d FPS (target %s) · %s",
-		statusMeasuring = "Measuring real FPS...",
-		statusChecking = "Target %s set · verifying real FPS (%d)...",
-		statusStabilized = "Paced %d (target %s) · real %d FPS · %s",
-		statusPending = "Target %s · measured %d FPS (check 120Hz / VSync)",
-		statusStock = "60 FPS Cap · measured %d FPS",
-		statusNoApi = "No setfpscap/setfflag (graphics only)",
+		statusConfirmed = "Observed RenderStepped: %d FPS · target %s · API %s",
+		statusMeasuring = "Waiting for current RenderStepped intervals...",
+		statusChecking = "Requested target %s · RenderStepped %d FPS",
+		statusStabilized = "Active target %d (requested %s) · RenderStepped %d FPS · %s",
+		statusPending = "Target %s · observed RenderStepped %d FPS",
+		statusStock = "Request off · observed RenderStepped %d FPS",
+		statusNoApi = "No FPS request API available",
+		statusNoFrames = "No current RenderStepped frames",
+		statusEvidence = "setfpscap: call returned without error %s · readback match: %s · PERFORMANCE_OBSERVED RenderStepped: %s FPS / target %s · display-present: N/A",
 		toastCap = "Target FPS Cap: %s",
 		toastPacing = "Anti-Freeze Frame Pacer: %d FPS",
 		toastPreset = "Preset: %s",
@@ -490,28 +501,28 @@ local L = {
 local HINTS = {
 	ru = {
 		masterUnlock = {
-			title = "Разблокировка FPS",
-			body = "Снимает встроенное ограничение 60 FPS через setfpscap и FFlags (TaskSchedulerTargetFps). Работает, если твой экран поддерживает 90/120/144 Гц и не ограничен энергосбережением Android.\n\nВлияние: главный источник роста FPS и снижения задержки кадра.",
+			title = "Запрос целевого FPS",
+			body = "Отправляет запрос через доступные setfpscap/FFlag API. Вызов без ошибки не доказывает, что движок принял запрос. Отдельно показываются API_REQUESTED, API_READBACK_VERIFIED и наблюдаемый RenderStepped FPS.\n\nRenderStepped не измеряет предъявленные дисплеем кадры; стандартный Luau не предоставляет такого readback. По одному FPS нельзя определить, ограничивает ли клиент, VSync, экран, ОС или нагрев.",
 		},
 		targetTitle = {
-			title = "Целевой лимит FPS",
-			body = "Задаёт верхний предел кадров. На 120 Гц телефоне лучше ставить 120, а не MAX: экран всё равно покажет 120 кадров, но процессор не будет тратить лишнюю энергию и меньше нагреется.\n\n30 / 45 — для экономии батареи. 90 / 120 / 144 — под частоту дисплея. MAX — без лимита.",
+			title = "Запрашиваемый лимит FPS",
+			body = "Значение задаёт лимит, который скрипт передаёт доступному API; это не гарантия фактической производительности. MAX запрашивает высокий/неограниченный режим в зависимости от API, но не подтверждает его принятие. Учитывай частоту экрана, нагрев, энергосбережение и лимиты клиента.",
 		},
 		benchTitle = {
 			title = "A/B Бенчмарк (10 секунд)",
-			body = "Замеряет реальные средний/мин/макс FPS, 1% Low, стабильность времени кадра (±мс), количество микрофризов (>25 мс), средний Ping и пиковое ОЗУ.\n\nКак пользоваться: встань в одну точку → «Замер A (До)» → поменяй настройки → «Замер B (После)». Замер A запоминается в памяти!",
+			body = "Считает RenderStepped интервалы: Average FPS = число интервалов / суммарное время; Frame Time = средний интервал; P99 — 99-й перцентиль длительности кадра; 1% Low — обратная величина среднего времени худшего 1% кадров. Это cadence рендера, не измерение предъявления кадров дисплеем.\n\nКак пользоваться: одна сцена → замер A → изменение → замер B. Короткий/пустой сбор не должен выдавать фиктивные значения.",
 		},
 		autoReapply = {
-			title = "Авто-удержание лимита",
-			body = "На телефонах при сворачивании Roblox, уведомлениях или смене качества графики исполнитель иногда сбрасывает лимит обратно на 60 FPS. Функция возвращает твой лимит при возврате в игру и проверяет его раз в 3 секунды.",
+			title = "Ограниченное повторение запроса",
+			body = "При наличии readback повторяет запрос только после обнаруженного несовпадения. Без getter низкий RenderStepped FPS — лишь косвенный сигнал; fallback ограничен тремя попытками на одну цель с паузой не менее 5 секунд. Это не доказывает, что клиент принял запрос.",
 		},
 		adaptiveBoost = {
 			title = "Адаптивный авто-буст",
 			body = "Следит за средним FPS. Если кадры держатся ниже 72% от цели дольше 5 секунд подряд, автоматически повышает пресет графики (Выкл → Баланс → Ультра → Макс FPS), чтобы убрать просадки.",
 		},
 		afkMode = {
-			title = "AFK режим (выкл. 3D рендер)",
-			body = "Полностью отключает отрисовку 3D-мира через RunService:Set3dRenderingEnabled(false) и выводит чёрный OLED-экран. Игра продолжает работать, а нагрев и расход батареи падают почти до нуля. Возврат в 1 касание.",
+			title = "AFK режим (запрос отключения 3D)",
+			body = "Запрашивает RunService:Set3dRenderingEnabled(false). Независимого readback фактического эффекта здесь нет; влияние на рендер и расход энергии не подтверждено. Коснись экрана для запроса возврата.",
 		},
 		serverFinderTitle = {
 			title = "Поиск сервера (API ср. пинг + FPS)",
@@ -543,7 +554,7 @@ local HINTS = {
 		},
 		noShadows = {
 			title = "Отключить тени (+ FFlag)",
-			body = "Выключает GlobalShadows, CastShadow на деталях и ставит FIntRenderShadowIntensity=0. Один из самых сильных способов поднять FPS и снизить нагрев мобильного GPU. 100% обратимо.",
+			body = "Запрашивает GlobalShadows=false, CastShadow=false и FIntRenderShadowIntensity=0. Эффект зависит от клиента и доступности FFlag API; фактический прирост FPS и восстановление требуют отдельной проверки.",
 		},
 		noPostFx = {
 			title = "Убрать пост-эффекты (+ FFlag)",
@@ -563,7 +574,7 @@ local HINTS = {
 		},
 		simpleMaterials = {
 			title = "Простые материалы",
-			body = "Заменяет сложные материалы деталей на SmoothPlastic и обнуляет Reflectance. Снижает нагрузку на шейдеры GPU, особенно в детализированных картах. Полностью обратимо.",
+			body = "Запрашивает SmoothPlastic и Reflectance=0 для подходящих объектов. Это меняет визуальное отображение; влияние на FPS зависит от карты/устройства, а возврат исходных свойств может быть best-effort.",
 		},
 		noTextures = {
 			title = "Убрать декали + мин. текстуры",
@@ -583,7 +594,7 @@ local HINTS = {
 		},
 		antiFreezeFlags = {
 			title = "Анти-фриз рендера (FFlags)",
-			body = "Применяет обратимые мобильные FFlags против микрофризов:\n• ограничивает потоки композитора текстур (DFIntTextureCompositorActiveJobs=1), чтобы загрузка скинов не вешала кадры;\n• убирает рывки смены LOD у Union (DFIntCSGLevelOfDetailSwitchingDistance=0);\n• ограничивает скачки пересчёта динамической сетки освещения (FIntRenderLocalLightUpdatesMax=1);\n• уменьшает размер атласа текстур Terrain (256px) и отключает тяжёлую компиляцию FIB3/Bloom на низком FRM.\n\n100% обратимо при отключении или выгрузке.",
+			body = "Запрашивает текущий набор графических FFlags проекта. Их наличие, применимость и влияние на микрофризы зависят от версии клиента и executor API. В списке диагностики отдельно видны запись, readback и возможность восстановить известное исходное значение; неизвестный исходный default не угадывается.",
 		},
 		vsyncHeadroom = {
 			title = "Буфер под VSync (+6 FPS, опц.)",
@@ -591,7 +602,7 @@ local HINTS = {
 		},
 		noMsaa = {
 			title = "Отключить MSAA (1.5K/2K экраны)",
-			body = "Ставит FIntDebugForceMSAASamples=1 (убирает сглаживание MSAA). На чётких 1.5K/2K экранах (как 2712×1220 на POCO X7 Pro) сглаживание почти незаметно глазу, но сильно нагружает GPU, греет чип и запускает троттлинг.\n\n100% обратимо.",
+			body = "Запрашивает значение FIntDebugForceMSAASamples для отключения MSAA. Поддержка и эффект зависят от клиента; не гарантирует прирост FPS. Восстановление требует известного исходного значения и readback.",
 		},
 		smoothPacing = {
 			title = "Анти-фриз стабилизатор кадров",
@@ -647,33 +658,34 @@ local HINTS = {
 		},
 		diagTitle = {
 			title = "Диагностика API исполнителя",
-			body = "Честно показывает поддерживаемые API: setfpscap, setfflag, getfflag (подтверждение записи и точный откат оригинальных FFlag), sethiddenproperty, HTTP, файловую память и queue_on_teleport.\n\nЕсли getfflag недоступен, скрипт НЕ подставляет выдуманные дефолты при сбросе FFlag. ВВОД→КАДР измеряет только InputBegan→RenderStepped (без логики игры, тач-контроллера и экрана). OS CPU% недоступен из Luau.",
+			body = "Раздельно показывает запрос API, совпадающий readback и фактический RenderStepped cadence. RenderStepped не равно частоте предъявления кадров дисплею; Luau не предоставляет её readback. Для каждого использованного FFlag видны API, результат записи/чтения и возможность восстановления известного оригинала. Неизвестные defaults не угадываются.",
 		},
 	},
 	en = {
 		masterUnlock = {
-			title = "FPS Unlocker",
-			body = "Removes Roblox's built-in 60 FPS cap using setfpscap and FFlags (TaskSchedulerTargetFps). Works when your display supports 90/120/144Hz and Android power saver isn't capping refresh rate.\n\nImpact: primary way to unlock higher FPS and lower frame time.",
+			title = "FPS target request",
+			body = "Requests a target through available setfpscap/FFlag APIs. A call returning without error does not prove the engine honored it. The UI separates API_REQUESTED, API_READBACK_VERIFIED and observed RenderStepped cadence.\n\nRenderStepped does not measure display-presented frames; standard Luau exposes no readback for that. A 60 FPS ceiling could come from client, VSync, display mode, OS or thermal policy; this cannot be diagnosed from FPS alone.",
 		},
 		targetTitle = {
-			title = "Target FPS Cap",
-			body = "Sets maximum frame rate. On a 120Hz phone, capping at 120 instead of MAX gives the same smoothness while generating less heat and throttling during long sessions.\n\n30/45 = battery saver. 90/120/144 = match screen Hz. MAX = uncapped.",
+			title = "Requested FPS Cap",
+			body = "This is the limit passed to the available API, not a promise of measured performance. MAX requests the script's high/uncapped mode but does not prove it was accepted. Display refresh, client limits, VSync, OS policy and thermals may constrain output.",
 		},
 		benchTitle = {
 			title = "A/B Benchmark (10 seconds)",
-			body = "Measures real Avg/Min/Max FPS, 1% Low, Frame Time stability (±ms), micro-stutters (>25ms), avg Ping, and peak RAM.\n\nHow to use: stand in one spot → Run A (Before) → change settings → Run B (After). Run A is saved in memory!",
+			body = "Uses RenderStepped intervals: Average FPS = sample count / total elapsed time; Frame Time = mean interval; P99 = 99th percentile frame duration; 1% Low = inverse of the mean duration of the slowest 1% frames. This is render cadence, not display-present measurement.\n\nCompare A/B in the same scene. Empty or insufficient samples must not produce fabricated metrics.",
 		},
 		autoReapply = {
-			title = "Auto Re-Apply Cap",
-			body = "On mobile, switching apps or changing Roblox settings can reset FPS cap back to 60. This re-applies your target on WindowFocused and checks every 3 seconds.",
+			title = "Limited request retries",
+			body = "With readback, retries only after a detected mismatch. Without getters, low RenderStepped cadence is only an indirect signal; fallback is limited to three attempts per target, at least 5 seconds apart. This does not prove the client honored the request.",
+
 		},
 		adaptiveBoost = {
 			title = "Adaptive Auto-Boost",
 			body = "Watches your average FPS. If FPS stays below 72% of target for 5 continuous seconds, it automatically steps up the graphics preset (Off → Balanced → Ultra → Potato).",
 		},
 		afkMode = {
-			title = "AFK Mode (Disable 3D Render)",
-			body = "Turns off 3D rendering via RunService:Set3dRenderingEnabled(false) and displays a black OLED screen. Game stays connected while phone heat and battery drain drop near zero. Tap anywhere to resume.",
+			title = "AFK Mode (request 3D disable)",
+			body = "Requests RunService:Set3dRenderingEnabled(false). The client exposes no independent readback here, so render effect and power reduction are not confirmed. Tap to request resume.",
 		},
 		serverFinderTitle = {
 			title = "Server Finder (API Avg Ping + FPS)",
@@ -705,7 +717,7 @@ local HINTS = {
 		},
 		noShadows = {
 			title = "Disable Shadows (+ FFlag)",
-			body = "Disables GlobalShadows, part CastShadow, and sets FIntRenderShadowIntensity=0. One of the biggest mobile GPU and thermal wins. 100% reversible.",
+			body = "Requests GlobalShadows=false, part CastShadow=false and FIntRenderShadowIntensity=0. Effects depend on client and FFlag API support; FPS impact and restoration need separate verification.",
 		},
 		noPostFx = {
 			title = "Disable Post-FX (+ FFlag)",
@@ -725,7 +737,7 @@ local HINTS = {
 		},
 		simpleMaterials = {
 			title = "Simple Materials",
-			body = "Sets parts to SmoothPlastic with 0 reflectance to reduce mobile fragment shader load. Completely reversible.",
+			body = "Requests SmoothPlastic and Reflectance=0 for supported objects. Visual changes are expected; FPS impact depends on scene/device, and restoring original properties is best-effort.",
 		},
 		noTextures = {
 			title = "Hide Decals + Low Textures",
@@ -745,7 +757,7 @@ local HINTS = {
 		},
 		antiFreezeFlags = {
 			title = "Anti-Freeze Render Flags (FFlags)",
-			body = "Applies reversible mobile FFlags that target frame-time spikes:\n• limits texture compositor worker jobs (DFIntTextureCompositorActiveJobs=1) so loading avatars doesn't stall frames;\n• removes Union CSG LOD pop-in stalls;\n• caps local light-grid CPU update spikes (FIntRenderLocalLightUpdatesMax=1);\n• reduces Terrain texture atlas size (256px) and skips heavy FIB3/low-FRM bloom spikes.\n\n100% reversible on disable or unload.",
+			body = "Requests this project's existing graphics FFlags. Flag availability, acceptance and performance effect vary by client/executor version. Diagnostics show each write/readback and whether its original value is known for restoration; unknown defaults are never guessed.",
 		},
 		vsyncHeadroom = {
 			title = "VSync Headroom (+6 FPS, Opt-in)",
@@ -753,7 +765,7 @@ local HINTS = {
 		},
 		noMsaa = {
 			title = "Disable MSAA (1.5K/2K Displays)",
-			body = "Sets FIntDebugForceMSAASamples=1 to turn off MSAA antialiasing. On crisp high-PPI 1.5K/2K phone screens, MSAA is barely visible yet burns major GPU bandwidth and triggers thermal throttling faster.\n\n100% reversible.",
+			body = "Requests the project's FIntDebugForceMSAASamples value. Support and effect depend on the client; FPS gain is not guaranteed. Restoration requires a known original value and readback.",
 		},
 		smoothPacing = {
 			title = "Anti-Freeze Frame Pacer",
@@ -809,7 +821,7 @@ local HINTS = {
 		},
 		diagTitle = {
 			title = "Executor API Diagnostics",
-			body = "Honestly reports which APIs your executor supports: setfpscap, setfflag, getfflag (write verification & exact original FFlag restore), sethiddenproperty, HTTP, file storage, and queue_on_teleport.\n\nIf getfflag is unavailable, unknown original FFlags are NOT overwritten with guessed defaults. IN→FRAME measures only InputBegan→RenderStepped (not game action processing, OS touch latency, or display scanout). OS CPU% is unavailable in Luau.",
+			body = "Separates API requests, matching readbacks and observed RenderStepped cadence. RenderStepped is not display-present FPS; standard Luau exposes no readback for presentation rate. Each touched FFlag lists API availability, write/read result, match and whether its original value is known for restoration. Unknown defaults are never guessed.",
 		},
 	},
 }
@@ -831,8 +843,8 @@ local DEFAULT_CFG = {
 
 	NetEnabled = true,
 	NetPacketDrain = false,
-	NetAntiTelemetry = true,
-	NetZeroReplicationLag = true,
+	NetAntiTelemetry = false,
+	NetZeroReplicationLag = false,
 	ServerMinPlayers = 0,
 
 	FrmLevel = 0,
@@ -1152,7 +1164,7 @@ end
 loadConfig()
 
 -- ============================================================================
--- Общее состояние и менеджер FFlags (с точным откатом)
+-- Общее состояние и менеджер FFlags (readback-проверенное восстановление, без guessed defaults)
 -- ============================================================================
 local State = {
 	alive = true,
@@ -1163,6 +1175,15 @@ local State = {
 	activeMethod = "none",
 	lastAppliedValue = nil,
 	capAppliedAt = 0,
+	capRequestAttempted = false,
+	capRequestReturned = nil,
+	capRequestValue = nil,
+	capReadback = nil,
+	capReadbackMatches = nil,
+	capRestoreStatus = "not-attempted",
+	capRestoreAttempted = false,
+	keepAliveAttempts = 0,
+	keepAliveRetryKey = nil,
 	reapplyCount = 0,
 	lastKeepAliveAt = 0,
 	pacingCap = nil,
@@ -1173,6 +1194,8 @@ local State = {
 	ignoreSpikeUntil = 0,
 	activeNetFlags = 0,
 	activeGfxFlags = 0,
+	runtimeErrors = 0,
+	lastRuntimeError = "none",
 	lastBannerSig = "",
 	scanGen = 0,
 	scanning = false,
@@ -1196,15 +1219,33 @@ local function bind(signal, fn)
 	return c
 end
 
+local function safeRunPhase(name, callback, ...)
+	local ok, result = pcall(callback, ...)
+	if not ok and State.alive then
+		State.runtimeErrors += 1
+		State.lastRuntimeError = (tostring(name) .. ": " .. tostring(result)):sub(1, 120)
+	end
+	return ok, result
+end
+
+local function callApi(fn, ...)
+	if type(fn) ~= "function" then return false end
+	local ok, result = pcall(fn, ...)
+	return ok and result ~= false
+end
+
 local FFLAG_UNKNOWN = "__UNKNOWN__"
 local sharedOrigFlags = (type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_OrigFlags) == "table")
 	and Env.memRoot.UnicraseFPS_OrigFlags or {}
 local sharedAppliedFlags = (type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_AppliedFlags) == "table")
 	and Env.memRoot.UnicraseFPS_AppliedFlags or {}
+local sharedUnrestorableFlags = (type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_UnrestorableFlags) == "table")
+	and Env.memRoot.UnicraseFPS_UnrestorableFlags or {}
 if type(Env.memRoot) == "table" then
 	pcall(function()
 		Env.memRoot.UnicraseFPS_OrigFlags = sharedOrigFlags
 		Env.memRoot.UnicraseFPS_AppliedFlags = sharedAppliedFlags
+		Env.memRoot.UnicraseFPS_UnrestorableFlags = sharedUnrestorableFlags
 	end)
 end
 
@@ -1212,7 +1253,9 @@ local FFlagMgr = {
 	saved = sharedOrigFlags,
 	applied = sharedAppliedFlags,
 	verified = {},
-	unrestorable = {},
+	unrestorable = sharedUnrestorableFlags,
+	statuses = {},
+	restoreAttempted = {},
 }
 
 local function fflagValuesMatch(a, b)
@@ -1223,81 +1266,156 @@ local function fflagValuesMatch(a, b)
 	return (na ~= nil and nb ~= nil and na == nb)
 end
 
-function FFlagMgr.set(name, value, force)
-	if not Env.setfflag then return false, false end
-	local strVal = tostring(value)
-	if not force and FFlagMgr.applied[name] == strVal then
-		if not Env.getfflag then
-			return true, FFlagMgr.verified[name] == true
-		end
-		local okChk, curChk = pcall(Env.getfflag, name)
-		if okChk and curChk ~= nil and fflagValuesMatch(curChk, strVal) then
-			FFlagMgr.verified[name] = true
-			return true, true
-		end
+local function getFlagStatus(name)
+	local status = FFlagMgr.statuses[name]
+	if not status then
+		local saved = FFlagMgr.saved[name]
+		status = {
+			setApi = Env.setfflag ~= nil,
+			getApi = Env.getfflag ~= nil,
+			writeResult = nil,
+			readResult = nil,
+			readValue = nil,
+			matches = nil,
+			originalReadResult = (saved ~= nil and saved ~= FFLAG_UNKNOWN) and true or nil,
+			originalValue = (saved ~= nil and saved ~= FFLAG_UNKNOWN) and tostring(saved) or nil,
+			restorePossible = saved ~= nil and saved ~= FFLAG_UNKNOWN and Env.setfflag ~= nil,
+			restoreResult = "not-attempted",
+		}
+		FFlagMgr.statuses[name] = status
 	end
+	status.setApi = Env.setfflag ~= nil
+	status.getApi = Env.getfflag ~= nil
+	local saved = FFlagMgr.saved[name]
+	status.restorePossible = saved ~= nil and saved ~= FFLAG_UNKNOWN and Env.setfflag ~= nil
+	return status
+end
+
+local function readFlagValue(name, status, expected)
+	status.getApi = Env.getfflag ~= nil
+	status.readResult, status.readValue, status.matches = nil, nil, nil
+	if not Env.getfflag then return nil end
+	local okRead, current = pcall(Env.getfflag, name)
+	status.readResult = okRead and current ~= nil
+	if not status.readResult then return nil end
+	status.readValue = tostring(current)
+	if expected ~= nil then status.matches = fflagValuesMatch(current, expected) end
+	return current
+end
+
+function FFlagMgr.readback(name, expected)
+	local status = getFlagStatus(name)
+	local value = readFlagValue(name, status, expected)
+	return status.readResult, status.matches, value
+end
+
+local function clearRestoredFlag(name)
+	FFlagMgr.applied[name] = nil
+	FFlagMgr.verified[name] = nil
+	FFlagMgr.unrestorable[name] = nil
+	FFlagMgr.restoreAttempted[name] = nil
+	FFlagMgr.saved[name] = nil
+	local status = getFlagStatus(name)
+	status.restoreResult = "verified"
+	status.restorePossible = false
+end
+
+function FFlagMgr.set(name, value, force)
+	local status = getFlagStatus(name)
+	if not Env.setfflag then
+		status.writeResult = false
+		return false, false
+	end
+	local strVal = tostring(value)
 	if FFlagMgr.saved[name] == nil then
 		if Env.getfflag then
 			local okOld, old = pcall(Env.getfflag, name)
-			if okOld and old ~= nil then
+			status.originalReadResult = okOld and old ~= nil
+			if status.originalReadResult then
 				FFlagMgr.saved[name] = tostring(old)
+				status.originalValue = tostring(old)
 			else
 				FFlagMgr.saved[name] = FFLAG_UNKNOWN
 			end
 		else
+			status.originalReadResult = nil
 			FFlagMgr.saved[name] = FFLAG_UNKNOWN
 		end
 	end
-	local ok = pcall(Env.setfflag, name, strVal)
-	if not ok then return false, false end
+	status.restorePossible = FFlagMgr.saved[name] ~= FFLAG_UNKNOWN and Env.setfflag ~= nil
+	if FFlagMgr.saved[name] ~= FFLAG_UNKNOWN then status.originalValue = tostring(FFlagMgr.saved[name]) end
 
-	local isVerified = false
-	if Env.getfflag then
-		local okRd, cur = pcall(Env.getfflag, name)
-		if okRd and cur ~= nil and fflagValuesMatch(cur, strVal) then
-			isVerified = true
-		end
+	if not force and FFlagMgr.applied[name] == strVal then
+		readFlagValue(name, status, strVal)
+		FFlagMgr.verified[name] = status.matches == true
+		return status.writeResult == true, status.matches == true
 	end
+
+	FFlagMgr.restoreAttempted[name] = nil
+	status.restoreResult = "not-attempted"
+	status.writeResult = callApi(Env.setfflag, name, strVal)
+	-- Keep the original and pending write record even on a rejected/errored call: its side effect cannot be ruled out.
 	FFlagMgr.applied[name] = strVal
-	FFlagMgr.verified[name] = isVerified
-	FFlagMgr.unrestorable[name] = nil
-	return true, isVerified
+	FFlagMgr.unrestorable[name] = (FFlagMgr.saved[name] == FFLAG_UNKNOWN) and true or nil
+	readFlagValue(name, status, strVal)
+	FFlagMgr.verified[name] = status.matches == true
+	return status.writeResult, status.matches == true
 end
 
 function FFlagMgr.reset(name)
-	if not Env.setfflag or FFlagMgr.applied[name] == nil then return false end
-	local orig = FFlagMgr.saved[name]
-	FFlagMgr.applied[name] = nil
-	FFlagMgr.verified[name] = nil
-	if orig ~= nil and orig ~= FFLAG_UNKNOWN then
-		local ok = pcall(Env.setfflag, name, tostring(orig))
-		return ok
-	else
-		-- Оригинальное значение неизвестно (нет getfflag или nil): НЕ подставляем выдуманный дефолт!
+	local status = getFlagStatus(name)
+	if FFlagMgr.applied[name] == nil then return false end
+	local original = FFlagMgr.saved[name]
+	if original == nil or original == FFLAG_UNKNOWN then
 		FFlagMgr.unrestorable[name] = true
+		status.restorePossible = false
+		status.restoreResult = "original-unknown; retained"
 		return false
 	end
+	if not Env.setfflag then
+		status.restorePossible = false
+		status.restoreResult = "set-api-unavailable; retained"
+		return false
+	end
+	if FFlagMgr.restoreAttempted[name] then return false end
+	FFlagMgr.restoreAttempted[name] = true
+	status.restoreWriteResult = callApi(Env.setfflag, name, tostring(original))
+	if not status.restoreWriteResult then
+		status.restoreResult = "write-failed; retained"
+		return false
+	end
+	status.restoreReadResult, status.restoreReadValue, status.restoreMatches = nil, nil, nil
+	if Env.getfflag then
+		local okRead, current = pcall(Env.getfflag, name)
+		status.restoreReadResult = okRead and current ~= nil
+		if status.restoreReadResult then
+			status.restoreReadValue = tostring(current)
+			status.restoreMatches = fflagValuesMatch(current, original)
+		end
+	end
+	if status.restoreMatches == true then
+		clearRestoredFlag(name)
+		return true
+	end
+	status.restoreResult = (status.restoreReadResult == true)
+		and "readback-mismatch; retained" or "requested-unverified; retained"
+	return false
 end
 
 function FFlagMgr.resetAll()
-	if not Env.setfflag then return end
-	for name in pairs(FFlagMgr.applied) do
-		local orig = FFlagMgr.saved[name]
-		if orig ~= nil and orig ~= FFLAG_UNKNOWN then
-			pcall(Env.setfflag, name, tostring(orig))
-		else
-			FFlagMgr.unrestorable[name] = true
-		end
-	end
-	table.clear(FFlagMgr.applied)
-	table.clear(FFlagMgr.verified)
+	local names = {}
+	for name in pairs(FFlagMgr.applied) do names[#names + 1] = name end
+	for i = 1, #names do FFlagMgr.reset(names[i]) end
+	local hasPending = next(FFlagMgr.applied) ~= nil
 	local hasUnrestorable = next(FFlagMgr.unrestorable) ~= nil
-	if not hasUnrestorable then
+	if not hasPending and not hasUnrestorable then
 		table.clear(FFlagMgr.saved)
+		table.clear(FFlagMgr.verified)
 		if type(Env.memRoot) == "table" then
 			pcall(function()
 				Env.memRoot.UnicraseFPS_OrigFlags = nil
 				Env.memRoot.UnicraseFPS_AppliedFlags = nil
+				Env.memRoot.UnicraseFPS_UnrestorableFlags = nil
 			end)
 		end
 	end
@@ -1305,39 +1423,76 @@ end
 
 function FFlagMgr.stats()
 	local app, ver, unr = 0, 0, 0
+	local counted = {}
 	for name in pairs(FFlagMgr.applied) do
 		app += 1
+		counted[name] = true
 		if FFlagMgr.verified[name] then ver += 1 end
+		if FFlagMgr.unrestorable[name] or FFlagMgr.saved[name] == FFLAG_UNKNOWN then unr += 1 end
 	end
-	for _ in pairs(FFlagMgr.unrestorable) do unr += 1 end
+	for name in pairs(FFlagMgr.unrestorable) do
+		if not counted[name] then unr += 1 end
+	end
 	return app, ver, unr
 end
 
 -- ============================================================================
--- Ядро FPS Unlocker (честная верификация без ложных статусов)
+-- Ядро FPS Unlocker (request/readback/performance are separate)
 -- ============================================================================
+local Metrics -- Forward declaration: Unlocker.keepAlive runs before telemetry initialization.
 local Unlocker = {}
+
+local originalCap = (type(Env.memRoot) == "table"
+	and Env.memRoot.UnicraseFPS_OrigFpsCapKnown == true
+	and isFiniteNum(tonumber(Env.memRoot.UnicraseFPS_OrigFpsCap))
+	and tonumber(Env.memRoot.UnicraseFPS_OrigFpsCap) >= 0)
+	and tonumber(Env.memRoot.UnicraseFPS_OrigFpsCap) or nil
+local originalCapKnown = originalCap ~= nil
 
 function Unlocker.readCap()
 	if not Env.getfpscap then return nil end
 	local ok, val = pcall(Env.getfpscap)
-	return (ok and type(val) == "number") and val or nil
+	local num = ok and tonumber(val) or nil
+	return (isFiniteNum(num) and num >= 0) and num or nil
+end
+
+function Unlocker.requestCap(value)
+	State.capRequestAttempted = Env.setfpscap ~= nil
+	State.capRequestValue = value
+	State.capRequestReturned = nil
+	State.capReadback = nil
+	State.capReadbackMatches = nil
+	if not Env.setfpscap then return false, nil end
+	local returned = callApi(Env.setfpscap, value)
+	State.capRequestReturned = returned
+	local readback = Unlocker.readCap()
+	State.capReadback = readback
+	if readback ~= nil then State.capReadbackMatches = math.abs(readback - value) <= 1.5 end
+	return returned, readback
+end
+
+local function captureOriginalCap()
+	if originalCapKnown or not Env.getfpscap then return end
+	local value = Unlocker.readCap()
+	if value == nil then return end
+	originalCap, originalCapKnown = value, true
+	if type(Env.memRoot) == "table" then
+		pcall(function()
+			Env.memRoot.UnicraseFPS_OrigFpsCap = value
+			Env.memRoot.UnicraseFPS_OrigFpsCapKnown = true
+		end)
+	end
 end
 
 function Unlocker.effectiveTarget()
 	if not CFG.Enabled then return 60 end
-	if CFG.SmoothPacing and State.pacingCap ~= nil then
-		return State.pacingCap
-	end
+	if CFG.SmoothPacing and State.pacingCap ~= nil then return State.pacingCap end
 	return CFG.TargetFps
 end
 
--- Точный целевой лимит по умолчанию (120→120); опциональный консервативный +6 буфер только для 90/120/144 при явном включении
 function Unlocker.scheduledCap()
 	local target = Unlocker.effectiveTarget()
-	if CFG.Enabled and CFG.VsyncHeadroom and (target == 90 or target == 120 or target == 144) then
-		return target + 6
-	end
+	if CFG.Enabled and CFG.VsyncHeadroom and (target == 90 or target == 120 or target == 144) then return target + 6 end
 	return target
 end
 
@@ -1351,34 +1506,37 @@ end
 
 function Unlocker.apply()
 	if not State.alive then return end
+	if not CFG.Enabled then Unlocker.restore(); return end
+	captureOriginalCap()
+	State.capRestoreAttempted = false
+	State.capRestoreStatus = "not-attempted"
+	State.capRequestAttempted, State.capRequestReturned = false, nil
+	State.capRequestValue, State.capReadback, State.capReadbackMatches = nil, nil, nil
 	local target = Unlocker.scheduledCap()
+	local retryKey = tostring(CFG.Enabled) .. ":" .. tostring(target)
+	if State.keepAliveRetryKey ~= retryKey then
+		State.keepAliveRetryKey = retryKey
+		State.keepAliveAttempts = 0
+		State.lastKeepAliveAt = 0
+	end
 	local usedCap, usedFlag = false, false
 	local appliedNum = target
 
-	-- 1) Сначала setfpscap (на части мобильных исполнителей setfpscap(0) сбрасывает в 60, если нет getfpscap — передаём 999)
 	if Env.setfpscap then
 		if target == 0 then
 			if State.workingUncapped ~= nil then
-				usedCap = pcall(Env.setfpscap, State.workingUncapped)
+				usedCap = Unlocker.requestCap(State.workingUncapped)
 				appliedNum = State.workingUncapped
-			elseif not Env.getfpscap then
-				-- Без getfpscap нельзя проверить, понимает ли исполнитель 0 как "без лимита" — 999 безопасен везде
-				usedCap = pcall(Env.setfpscap, 999)
-				State.workingUncapped = 999
-				appliedNum = 999
 			else
-				local ok0 = pcall(Env.setfpscap, 0)
-				usedCap = ok0
-				appliedNum = 0
-				local cur = Unlocker.readCap()
-				if cur ~= nil and cur > 0 and cur <= 65 then
+				local ok0, cur0 = Unlocker.requestCap(0)
+				usedCap, appliedNum = ok0, 0
+				if cur0 == nil or (cur0 > 0 and cur0 <= 65) then
 					local candidates = {999, 1000, 360, 240}
 					for i = 1, #candidates do
-						pcall(Env.setfpscap, candidates[i])
-						local check = Unlocker.readCap()
-						if check == nil or check > 65 or check == 0 then
+						local okCandidate, check = Unlocker.requestCap(candidates[i])
+						if okCandidate and (check == nil or check > 65 or check == 0) then
 							State.workingUncapped = candidates[i]
-							appliedNum = candidates[i]
+							usedCap, appliedNum = true, candidates[i]
 							break
 						end
 					end
@@ -1387,94 +1545,107 @@ function Unlocker.apply()
 				end
 			end
 		else
-			usedCap = pcall(Env.setfpscap, target)
+			usedCap = Unlocker.requestCap(target)
 			appliedNum = target
 		end
 	end
 
-	-- 2) Затем принудительно (force = true) записываем FFlags планировщика ПОСЛЕ setfpscap (как в проверенном 0c7abce),
-	--    чтобы setfpscap на мобильных исполнителях не перезаписывал TaskSchedulerTargetFps обратно в 60
 	if Env.setfflag then
 		if target == 0 or target > 240 then
-			FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", true)
+			local accepted = FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", false)
+			usedFlag = usedFlag or accepted
 		else
 			FFlagMgr.reset("FFlagTaskSchedulerLimitTargetFpsTo2402")
 		end
-		local flagVal = tostring(target == 0 and 999 or target)
-		local ok1 = FFlagMgr.set("TaskSchedulerTargetFps", flagVal, true)
-		local ok2 = FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal, true)
-		usedFlag = ok1 or ok2
+		local flagValue = tostring(target == 0 and 999 or target)
+		local acceptedA = FFlagMgr.set("TaskSchedulerTargetFps", flagValue, false)
+		local acceptedB = FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagValue, false)
+		usedFlag = usedFlag or acceptedA or acceptedB
 	end
 
-	if usedCap and usedFlag then State.activeMethod = "setfpscap + fflag"
-	elseif usedCap then State.activeMethod = "setfpscap"
-	elseif usedFlag then State.activeMethod = "setfflag"
-	else State.activeMethod = "none" end
-
+	if usedCap and usedFlag then State.activeMethod = "setfpscap + setfflag requested"
+	elseif usedCap then State.activeMethod = "setfpscap requested"
+	elseif usedFlag then State.activeMethod = "setfflag requested"
+	else State.activeMethod = "no API request" end
 	State.lastAppliedValue = appliedNum
 	State.capAppliedAt = os.clock()
 end
 
--- Сверхлёгкое удержание лимита: мгновенно ловит сброс TaskSchedulerTargetFps / setfpscap обратно в 60 со стороны Roblox/Android
 function Unlocker.keepAlive()
 	if not State.alive or not CFG.Enabled or State.afk3dOff then return false end
+	if State.keepAliveAttempts >= 3 then return false end
 	local now = os.clock()
 	local target = Unlocker.scheduledCap()
 	local capArg = (target == 0) and (State.workingUncapped or 999) or target
-	local flagVal = tostring(target == 0 and 999 or target)
-	local need = false
-	local detectedReset = false
+	local flagValue = tostring(target == 0 and 999 or target)
+	local need, detectedReset, hasReadback = false, false, false
 
 	local cur = Unlocker.readCap()
-	if cur ~= nil and math.abs(cur - capArg) > 1.5 then
-		need = true
-		detectedReset = true
+	if cur ~= nil then
+		hasReadback = true
+		local matches = (target == 0 and (cur == 0 or cur > 65)) or (target ~= 0 and math.abs(cur - capArg) <= 1.5)
+		if not matches then need, detectedReset = true, true end
 	end
-
-	if not need and Env.getfflag then
-		local ok1, v1 = pcall(Env.getfflag, "DFIntTaskSchedulerTargetFps")
-		if ok1 and v1 ~= nil and not fflagValuesMatch(v1, flagVal) then
-			need = true
-			detectedReset = true
-		end
+	for _, name in ipairs({"DFIntTaskSchedulerTargetFps", "TaskSchedulerTargetFps"}) do
 		if not need then
-			local ok2, v2 = pcall(Env.getfflag, "TaskSchedulerTargetFps")
-			if ok2 and v2 ~= nil and not fflagValuesMatch(v2, flagVal) then
-				need = true
-				detectedReset = true
+			local readOk, matches, value = FFlagMgr.readback(name, flagValue)
+			if readOk then
+				hasReadback = true
+				if matches == false then need, detectedReset = true, true end
 			end
 		end
 	end
 
-	if not need and (target == 0 or target > 60) and Metrics.curFps ~= nil and Metrics.curFps <= 63 then
-		need = true
-		detectedReset = true
-	end
-
-	-- Если нет ни getfpscap, ни getfflag, а FPS уже стабильно высокий — профилактическое подтверждение раз в 4 сек (0 лишних вызовов)
-	if not need and cur == nil and Env.getfflag == nil and (now - State.lastKeepAliveAt) >= 4.0 then
+	-- Without getter readback, low RenderStepped cadence is only a heuristic; retry a maximum of 3 times per explicit apply.
+	if not need and not hasReadback and (target == 0 or target > 60)
+		and Metrics and Metrics.curFps ~= nil and Metrics.curFps <= 63
+		and now - State.lastKeepAliveAt >= 5.0 then
 		need = true
 	end
-
 	if not need then return false end
-	State.lastKeepAliveAt = now
+	if not Env.setfpscap and not Env.setfflag then return false end
+	if State.lastKeepAliveAt > 0 and now - State.lastKeepAliveAt < 5.0 then return false end
+	if State.keepAliveAttempts >= 3 then return false end
 
-	if Env.setfpscap then pcall(Env.setfpscap, capArg) end
+	State.keepAliveAttempts += 1
+	State.lastKeepAliveAt = now
+	if Env.setfpscap then Unlocker.requestCap(capArg) end
 	if Env.setfflag then
-		if target == 0 or target > 240 then
-			FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", true)
-		end
-		FFlagMgr.set("TaskSchedulerTargetFps", flagVal, true)
-		FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagVal, true)
+		if target == 0 or target > 240 then FFlagMgr.set("FFlagTaskSchedulerLimitTargetFpsTo2402", "False", true) end
+		FFlagMgr.set("TaskSchedulerTargetFps", flagValue, true)
+		FFlagMgr.set("DFIntTaskSchedulerTargetFps", flagValue, true)
 	end
-	if detectedReset then
-		State.reapplyCount += 1
-	end
+	if detectedReset then State.reapplyCount += 1 end
 	return true
 end
 
 function Unlocker.restore()
-	if Env.setfpscap then pcall(Env.setfpscap, 60) end
+	State.activeMethod = "no API request"
+	State.lastAppliedValue = nil
+	State.capRequestAttempted, State.capRequestReturned = false, nil
+	State.capRequestValue, State.capReadback, State.capReadbackMatches = nil, nil, nil
+	if not originalCapKnown or originalCap == nil then
+		State.capRestoreStatus = "original cap unknown; not guessed"
+	elseif not Env.setfpscap then
+		State.capRestoreStatus = "setfpscap unavailable; retained"
+	elseif not State.capRestoreAttempted then
+		State.capRestoreAttempted = true
+		local requested, readback = Unlocker.requestCap(originalCap)
+		if requested and readback ~= nil and math.abs(readback - originalCap) <= 1.5 then
+			State.capRestoreStatus = "readback verified"
+			originalCap, originalCapKnown = nil, false
+			if type(Env.memRoot) == "table" then
+				pcall(function()
+					Env.memRoot.UnicraseFPS_OrigFpsCap = nil
+					Env.memRoot.UnicraseFPS_OrigFpsCapKnown = nil
+				end)
+			end
+		elseif requested and readback == nil then
+			State.capRestoreStatus = "request returned; unverified; original retained"
+		else
+			State.capRestoreStatus = "failed or mismatched; original retained"
+		end
+	end
 	FFlagMgr.reset("TaskSchedulerTargetFps")
 	FFlagMgr.reset("DFIntTaskSchedulerTargetFps")
 	FFlagMgr.reset("FFlagTaskSchedulerLimitTargetFpsTo2402")
@@ -2370,13 +2541,15 @@ function Boost.applyPreset(name)
 end
 
 -- ============================================================================
--- Точная 100% реальная телеметрия (Zero-Alloc в RenderStepped) + A/B Бенчмарк
+-- Телеметрия интервалов RenderStepped (bounded rolling window) + A/B Benchmark
 -- ============================================================================
-local BUF_SIZE = 600
-local MIN_LOW1_SAMPLES = 100
+local BUF_SIZE = 2048
+local METRICS_WINDOW_SEC = 5.0
+local METRICS_STALE_SEC = 1.5
+local MIN_LOW1_SAMPLES = 300
 local GRAPH_POINTS = 36
 
-local Metrics = {
+Metrics = {
 	ring = table.create(BUF_SIZE, 0),
 	sortBuf = table.create(BUF_SIZE),
 	ringIdx = 0,
@@ -2387,6 +2560,8 @@ local Metrics = {
 	histIdx = 0,
 	fpsHistFilled = 0,
 	pingHistFilled = 0,
+	lastFrameAt = 0,
+	lastPercentileAt = 0,
 
 	curFps = nil,
 	avgFps = nil,
@@ -2428,12 +2603,13 @@ local Bench = {
 	sumDtSq = 0,
 	minDt = 10,
 	maxDt = 0,
-	dts = table.create(4000),
+	dts = table.create(3000),
 	dtsCount = 0,
 	stutters = 0,
 	pingSum = 0,
 	pingCount = 0,
-	maxRam = 0,
+	maxRam = nil,
+	error = nil,
 	runA = MemData.benchA,
 	runB = nil,
 	onUpdate = nil,
@@ -2489,7 +2665,19 @@ bind(RunService.RenderStepped, function(dt)
 		end
 	end
 	if not (dt > 0.0001 and dt <= 5.0) then return end
-	if now < State.ignoreSpikeUntil and dt > 0.25 then return end
+	if Metrics.lastFrameAt > 0 and now - Metrics.lastFrameAt > METRICS_STALE_SEC then
+		table.clear(Metrics.ring)
+		Metrics.ringIdx, Metrics.ringFilled = 0, 0
+		Metrics.lastPercentileAt = 0
+		Metrics.low1Fps, Metrics.p99Ms = nil, nil
+		Metrics.lastFrameAt = now
+		return -- Discard the suspend/resume gap; next interval is the first active-render sample.
+	end
+	if now < State.ignoreSpikeUntil and dt > 0.25 then
+		Metrics.lastFrameAt = now
+		return
+	end
+	Metrics.lastFrameAt = now
 
 	local idx = (Metrics.ringIdx % BUF_SIZE) + 1
 	Metrics.ring[idx] = dt
@@ -2499,10 +2687,8 @@ bind(RunService.RenderStepped, function(dt)
 	if Bench.active then
 		local f = Bench.frames + 1
 		Bench.frames = f
-		if f <= 4000 then
-			Bench.dts[f] = dt
-			Bench.dtsCount = f
-		end
+		Bench.dts[f] = dt -- The benchmark is only 10 seconds; keep all samples for correct percentiles.
+		Bench.dtsCount = f
 		Bench.sumDt += dt
 		Bench.sumDtSq += dt * dt
 		if dt < Bench.minDt then Bench.minDt = dt end
@@ -2515,18 +2701,30 @@ function Bench.start(slot)
 	if Bench.active then return end
 	Bench.active = true
 	Bench.slot = slot
+	if slot == "A" then
+		Bench.runA, Bench.runB = nil, nil -- A restarts the comparison; don't pair it with an older B.
+	else
+		Bench.runB = nil
+	end
 	Bench.endClock = os.clock() + 10.0
 	Bench.frames, Bench.sumDt, Bench.sumDtSq = 0, 0, 0
 	Bench.minDt, Bench.maxDt = 10, 0
 	Bench.dtsCount = 0
+	Bench.error = nil
 	table.clear(Bench.dts)
-	Bench.stutters, Bench.pingSum, Bench.pingCount, Bench.maxRam = 0, 0, 0, 0
+	Bench.stutters, Bench.pingSum, Bench.pingCount = 0, 0, 0
+	Bench.maxRam = nil
 	if Bench.onUpdate then Bench.onUpdate() end
 end
 
 local function finishBench()
 	Bench.active = false
-	local n = math.max(Bench.frames, 1)
+	if Bench.frames < MIN_LOW1_SAMPLES or Bench.sumDt <= 0 then
+		Bench.error = "insufficient_samples"
+		if Bench.onUpdate then Bench.onUpdate() end
+		return
+	end
+	local n = Bench.frames
 	local avgDt = Bench.sumDt / n
 	local var = math.max(0, (Bench.sumDtSq / n) - avgDt * avgDt)
 
@@ -2582,65 +2780,94 @@ local function recomputeMetrics()
 		Metrics.inputToFrameMs = nil
 	end
 
-	local n = Metrics.ringFilled
-	if n >= 3 then
-		-- Текущий FPS (короткое окно ~0.25с реальных кадров)
-		local sShort, cShort = 0, 0
-		local idx = Metrics.ringIdx
-		for _ = 1, n do
-			local d = Metrics.ring[idx]
-			sShort += d
-			cShort += 1
-			if sShort >= 0.25 and cShort >= 6 then break end
-			idx -= 1
-			if idx < 1 then idx = BUF_SIZE end
-		end
-		local shortDt = sShort / math.max(cShort, 1)
-		Metrics.curFps = 1 / math.max(shortDt, 1e-4)
-
-		-- Полный расчёт окна (600 кадров = ~5с при 120 FPS) запускаем только когда нужен меню/стабилизатору/бенчмарку
-		local needFull = State.menuOpen or Bench.active or CFG.SmoothPacing or CFG.AdaptiveBoost or CFG.HudExtra
-		if needFull then
-			local sumAll, sumSq = 0, 0
-			for i = 1, n do
-				local d = Metrics.ring[i]
-				sumAll += d
-				sumSq += d * d
+	local freshFrames = Metrics.lastFrameAt > 0 and (nowClock - Metrics.lastFrameAt) <= METRICS_STALE_SEC
+	if not freshFrames then
+		table.clear(Metrics.ring)
+		Metrics.ringIdx, Metrics.ringFilled = 0, 0
+		Metrics.histIdx, Metrics.fpsHistFilled = 0, 0
+		for i = 1, GRAPH_POINTS do Metrics.fpsHist[i] = 0 end
+		Metrics.lastPercentileAt = 0
+		Metrics.curFps, Metrics.avgFps = nil, nil
+		Metrics.low1Fps, Metrics.p99Ms = nil, nil
+		Metrics.frameMs, Metrics.frameStdMs, Metrics.stutters = nil, 0, 0
+	else
+		local n = Metrics.ringFilled
+		if n >= 3 then
+			-- Short, recent RenderStepped interval window; this is render cadence, not display presentation.
+			local sShort, cShort = 0, 0
+			local idx = Metrics.ringIdx
+			for _ = 1, n do
+				local d = Metrics.ring[idx]
+				sShort += d
+				cShort += 1
+				if sShort >= 0.25 and cShort >= 6 then break end
+				idx -= 1
+				if idx < 1 then idx = BUF_SIZE end
 			end
-			local avgDt = sumAll / n
-			local var = math.max(0, (sumSq / n) - avgDt * avgDt)
-			local stut = 0
-			local stutThresh = math.max(avgDt * 2.0, 0.025)
-			for i = 1, n do
-				if Metrics.ring[i] > stutThresh then stut += 1 end
-			end
-			Metrics.avgFps = 1 / math.max(avgDt, 1e-4)
-			Metrics.frameMs = avgDt * 1000
-			Metrics.frameStdMs = math.sqrt(var) * 1000
-			Metrics.stutters = stut
+			local shortDt = sShort / math.max(cShort, 1)
+			Metrics.curFps = cShort / math.max(sShort, 1e-4)
 
-			-- Математически точный 1% Low по полному распределению времён кадра (единая формула с A/B Бенчмарком).
-			-- Считается только при n >= 100 (не путается с Min FPS!) и только когда открыт экран FPS.
-			if n >= MIN_LOW1_SAMPLES and State.menuOpen and State.activeTab == "fps" then
-				local sb = Metrics.sortBuf
-				table.clear(sb)
-				for i = 1, n do sb[i] = Metrics.ring[i] end
-				table.sort(sb)
-				local k = math.max(1, math.ceil(n * 0.01))
-				local sumWorst = 0
-				for i = n - k + 1, n do
-					sumWorst += sb[i]
+			local needFull = State.menuOpen or Bench.active or CFG.SmoothPacing or CFG.AdaptiveBoost or CFG.HudExtra
+			if needFull then
+				-- Gather newest intervals until the trailing duration reaches at least 5 seconds.
+				local countWindow, sumAll, sumSq = 0, 0, 0
+				local widx = Metrics.ringIdx
+				while countWindow < n and (countWindow == 0 or sumAll < METRICS_WINDOW_SEC) do
+					local d = Metrics.ring[widx]
+					countWindow += 1
+					sumAll += d
+					sumSq += d * d
+					widx -= 1
+					if widx < 1 then widx = BUF_SIZE end
 				end
-				local lowDt = sumWorst / k
-				Metrics.low1Fps = math.min(Metrics.avgFps, 1 / math.max(lowDt, 1e-4))
-				Metrics.p99Ms = sb[math.max(1, math.min(n, math.ceil(n * 0.99)))] * 1000
-			elseif n < MIN_LOW1_SAMPLES then
-				Metrics.low1Fps = nil
-				Metrics.p99Ms = nil
+				local avgDt = sumAll / math.max(countWindow, 1)
+				local variance = math.max(0, (sumSq / math.max(countWindow, 1)) - avgDt * avgDt)
+				local averageFps = countWindow / math.max(sumAll, 1e-4)
+				local threshold = math.max(avgDt * 2.0, 0.025)
+				local stutters, scanIdx = 0, Metrics.ringIdx
+				for _ = 1, countWindow do
+					if Metrics.ring[scanIdx] > threshold then stutters += 1 end
+					scanIdx -= 1
+					if scanIdx < 1 then scanIdx = BUF_SIZE end
+				end
+				Metrics.avgFps = averageFps
+				Metrics.frameMs = avgDt * 1000
+				Metrics.frameStdMs = math.sqrt(variance) * 1000
+				Metrics.stutters = stutters
+
+				if countWindow >= MIN_LOW1_SAMPLES and sumAll >= METRICS_WINDOW_SEC and State.menuOpen and State.activeTab == "fps" then
+					if Metrics.lastPercentileAt == 0 or nowClock - Metrics.lastPercentileAt >= 1.0 then
+						local sb = Metrics.sortBuf
+					table.clear(sb)
+					widx = Metrics.ringIdx
+					for i = 1, countWindow do
+						sb[i] = Metrics.ring[widx]
+						widx -= 1
+						if widx < 1 then widx = BUF_SIZE end
+					end
+					table.sort(sb)
+					local k = math.max(1, math.ceil(countWindow * 0.01))
+					local sumWorst = 0
+					for i = countWindow - k + 1, countWindow do sumWorst += sb[i] end
+					Metrics.low1Fps = math.min(averageFps, k / math.max(sumWorst, 1e-4))
+					Metrics.p99Ms = sb[math.max(1, math.min(countWindow, math.ceil(countWindow * 0.99)))] * 1000
+					Metrics.lastPercentileAt = nowClock
+				end
+			else
+				Metrics.low1Fps, Metrics.p99Ms = nil, nil
+				Metrics.lastPercentileAt = 0
+			end
+			else
+				Metrics.avgFps = Metrics.curFps
+				Metrics.frameMs = shortDt * 1000
+				Metrics.frameStdMs, Metrics.stutters = 0, 0
+				Metrics.low1Fps, Metrics.p99Ms = nil, nil
+				Metrics.lastPercentileAt = 0
 			end
 		else
-			Metrics.avgFps = Metrics.curFps
-			Metrics.frameMs = shortDt * 1000
+			Metrics.curFps, Metrics.avgFps = nil, nil
+			Metrics.low1Fps, Metrics.p99Ms = nil, nil
+			Metrics.frameMs, Metrics.frameStdMs, Metrics.stutters = nil, 0, 0
 		end
 	end
 
@@ -3460,10 +3687,10 @@ local function setAfk3d(off)
 	State.afk3dOff = off
 	pcall(RunService.Set3dRenderingEnabled, RunService, not off)
 	if off then
-		if Env.setfpscap then pcall(Env.setfpscap, 20) end
+		if Env.setfpscap then Unlocker.requestCap(20) end
 	else
 		State.ignoreSpikeUntil = os.clock() + 0.65
-		Unlocker.apply()
+		safeRunPhase("afk-resume-fps", Unlocker.apply)
 	end
 	UI.afkOverlay.Visible = off
 	refreshAllControls()
@@ -3858,11 +4085,11 @@ local function buildFpsTab()
 		ZIndex = 23,
 	}, apiBanner)
 
-	-- Честный статус: подтверждает >60 FPS ТОЛЬКО когда реальные измерения превысили 63 FPS!
+	-- The three evidence layers stay separate: attempted API call, matching API readback, and RenderStepped cadence.
 	updateApiBanner = function()
-		if State.activeMethod == "none" then
-			apiDot.BackgroundColor3 = C.Red
-			setTxt(apiLbl, tr("statusNoApi"))
+		if Metrics.lastFrameAt == 0 or os.clock() - Metrics.lastFrameAt > METRICS_STALE_SEC then
+			apiDot.BackgroundColor3 = C.Yellow
+			setTxt(apiLbl, tr("statusNoFrames"))
 			return
 		end
 		if Metrics.avgFps == nil or Metrics.ringFilled < 6 then
@@ -3870,38 +4097,33 @@ local function buildFpsTab()
 			setTxt(apiLbl, tr("statusMeasuring"))
 			return
 		end
-		local measured = math.floor(Metrics.avgFps + 0.5)
-		local peak = math.floor((Metrics.maxFps or Metrics.avgFps) + 0.5)
-		if not CFG.Enabled then
-			apiDot.BackgroundColor3 = C.Yellow
-			setTxt(apiLbl, string.format(tr("statusStock"), measured))
-			return
+		local function mark(value)
+			if value == nil then return "N/A" end
+			return value and tr("yes") or tr("no")
 		end
-		local eff = Unlocker.effectiveTarget()
-		local sched = Unlocker.scheduledCap()
-		local capTxt = CFG.TargetFps == 0 and tr("maxLabel")
-			or ((sched > eff) and (tostring(CFG.TargetFps) .. "→" .. tostring(sched)) or tostring(CFG.TargetFps))
-		if CFG.SmoothPacing and State.pacingCap ~= nil and State.pacingCap ~= CFG.TargetFps then
-			apiDot.BackgroundColor3 = C.Accent
-			setTxt(apiLbl, string.format(tr("statusStabilized"), State.pacingCap, capTxt, measured, State.activeMethod))
-			return
+		local requestMark = State.capRequestAttempted and mark(State.capRequestReturned) or "N/A"
+		local readbackMark = mark(State.capReadbackMatches)
+		local measured = tostring(math.floor(Metrics.avgFps + 0.5))
+		local targetText = "OFF"
+		local goal = nil
+		if CFG.Enabled then
+			goal = Unlocker.scheduledCap()
+			targetText = goal == 0 and tr("maxLabel") or tostring(goal)
 		end
-		local wantsHigh = (CFG.TargetFps == 0 or CFG.TargetFps > 60)
-		local elapsed = os.clock() - State.capAppliedAt
-		if wantsHigh and peak <= 63 then
-			apiDot.BackgroundColor3 = C.Yellow
-			if elapsed > 2.5 then
-				setTxt(apiLbl, string.format(tr("statusPending"), capTxt, measured))
-			else
-				setTxt(apiLbl, string.format(tr("statusChecking"), capTxt, measured))
-			end
-		else
+		setTxt(apiLbl, string.format(tr("statusEvidence"), requestMark, readbackMark, measured, targetText))
+
+		if (Env.setfpscap == nil and Env.setfflag == nil) or State.capRequestReturned == false then
+			apiDot.BackgroundColor3 = C.Red
+		elseif goal and goal > 60 and Metrics.avgFps >= goal * 0.98 then
 			apiDot.BackgroundColor3 = C.Green
-			setTxt(apiLbl, string.format(tr("statusConfirmed"), measured, capTxt, State.activeMethod))
+		elseif goal and goal > 60 then
+			apiDot.BackgroundColor3 = C.Yellow
+		else
+			apiDot.BackgroundColor3 = C.Accent
 		end
 	end
 
-	-- 1-тап пресет: 120 FPS (без перегрева выше частоты экрана) + анти-фриз + низкая задержка
+	-- One-tap preset requests 120 FPS and applies the existing balanced settings; device results remain measured, not promised.
 	local turboBtn = mk("TextButton", {
 		Size = UDim2.new(1, 0, 0, 38),
 		BackgroundColor3 = C.Accent,
@@ -3921,12 +4143,10 @@ local function buildFpsTab()
 		CFG.AutoReapply = true
 		CFG.AntiFreezeFlags = true
 		CFG.NetEnabled = true
-		CFG.NetAntiTelemetry = true
-		CFG.NetZeroReplicationLag = true
 		Unlocker.resetPacing()
-		if CFG.Preset == "off" then Boost.applyPreset("balanced") else Boost.applyAll() end
-		Unlocker.apply()
-		NetOpt.apply()
+		if CFG.Preset == "off" then safeRunPhase("turbo-graphics-preset", Boost.applyPreset, "balanced") else safeRunPhase("turbo-graphics", Boost.applyAll) end
+		safeRunPhase("turbo-fps", Unlocker.apply)
+		safeRunPhase("turbo-network", NetOpt.apply)
 		saveConfig()
 		if paintCapButtons then paintCapButtons() end
 		if paintPresets then paintPresets() end
@@ -3943,7 +4163,7 @@ local function buildFpsTab()
 		CFG.Enabled = val
 		Unlocker.resetPacing()
 		saveConfig()
-		Unlocker.apply()
+		safeRunPhase("fps-toggle", Unlocker.apply)
 		updateApiBanner()
 		showToast(string.format(tr("toastCap"), val and (CFG.TargetFps == 0 and tr("maxLabel") or tostring(CFG.TargetFps)) or "60"))
 	end)
@@ -4103,7 +4323,7 @@ local function buildFpsTab()
 			if not CFG.Enabled then CFG.Enabled = true end
 			Unlocker.resetPacing()
 			saveConfig()
-			Unlocker.apply()
+			safeRunPhase("fps-cap-select", Unlocker.apply)
 			paintCapButtons()
 			updateApiBanner()
 			refreshAllControls()
@@ -4191,23 +4411,29 @@ local function buildFpsTab()
 			setTxt(benchOut, string.format(tr("benchRunning"), rem), C.Accent)
 			return
 		end
+		if Bench.error == "insufficient_samples" then
+			setTxt(benchOut, tr("benchNoSamples"), C.Yellow)
+			return
+		end
 		local lines = {}
 		if Bench.runA then
 			local a = Bench.runA
 			local p99a = a.p99Ms and string.format(" · P99 %.1fms", a.p99Ms) or ""
 			local pingA = (a.avgPing and a.avgPing > 0) and string.format("%.0fms ping", a.avgPing) or "N/A ping"
+			local ramA = (a.maxRam and a.maxRam > 0) and string.format("%.0fMB", a.maxRam) or "N/A RAM"
 			lines[#lines + 1] = string.format(
-				"A: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %s · %.0fMB",
-				a.avgFps, a.minFps, a.maxFps, a.low1Fps, a.avgMs, a.stdMs, p99a, a.stutters, pingA, a.maxRam
+				"A: %.1f Render FPS (min %.0f / max %.0f / 1%% low %.0f) · %.1f±%.1fms%s · %d stut · %s · %s",
+				a.avgFps, a.minFps, a.maxFps, a.low1Fps, a.avgMs, a.stdMs, p99a, a.stutters, pingA, ramA
 			)
 		end
 		if Bench.runB then
 			local b = Bench.runB
 			local p99b = b.p99Ms and string.format(" · P99 %.1fms", b.p99Ms) or ""
 			local pingB = (b.avgPing and b.avgPing > 0) and string.format("%.0fms ping", b.avgPing) or "N/A ping"
+			local ramB = (b.maxRam and b.maxRam > 0) and string.format("%.0fMB", b.maxRam) or "N/A RAM"
 			lines[#lines + 1] = string.format(
-				"B: %.1f FPS (min %.0f / max %.0f / 1%% %.0f) · %.1f±%.1fms%s · %d stut · %s · %.0fMB",
-				b.avgFps, b.minFps, b.maxFps, b.low1Fps, b.avgMs, b.stdMs, p99b, b.stutters, pingB, b.maxRam
+				"B: %.1f Render FPS (min %.0f / max %.0f / 1%% low %.0f) · %.1f±%.1fms%s · %d stut · %s · %s",
+				b.avgFps, b.minFps, b.maxFps, b.low1Fps, b.avgMs, b.stdMs, p99b, b.stutters, pingB, ramB
 			)
 		end
 		if Bench.runA and Bench.runB then
@@ -4244,7 +4470,7 @@ local function buildFpsTab()
 		return CFG.VsyncHeadroom
 	end, function(val)
 		CFG.VsyncHeadroom = val
-		Unlocker.apply()
+		safeRunPhase("fps-vsync-headroom", Unlocker.apply)
 		updateApiBanner()
 		saveConfig()
 	end)
@@ -4254,7 +4480,7 @@ local function buildFpsTab()
 	end, function(val)
 		CFG.SmoothPacing = val
 		Unlocker.resetPacing()
-		Unlocker.apply()
+		safeRunPhase("fps-smooth-pacing", Unlocker.apply)
 		updateApiBanner()
 		saveConfig()
 	end)
@@ -4739,7 +4965,7 @@ local function buildNetTab()
 	end, function(val)
 		CFG.NetEnabled = val
 		saveConfig()
-		NetOpt.apply()
+		safeRunPhase("network-toggle", NetOpt.apply)
 		updateNetBanner()
 		showToast(tr(val and "toastNetOn" or "toastNetOff"))
 	end)
@@ -4750,7 +4976,7 @@ local function buildNetTab()
 		end, function(val)
 			CFG[cfgKey] = val
 			saveConfig()
-			NetOpt.apply()
+			safeRunPhase("network-option", NetOpt.apply)
 			updateNetBanner()
 		end)
 	end
@@ -5172,7 +5398,7 @@ local function buildHudTab()
 
 	local function applyAllFromConfig()
 		Unlocker.resetPacing()
-		Unlocker.apply()
+		safeRunPhase("config-fps", Unlocker.apply)
 		NetOpt.apply()
 		Boost.applyAll()
 		UI.hudPill.Visible = CFG.ShowHud
@@ -5410,25 +5636,52 @@ local function buildHudTab()
 		local capStr = capRead ~= nil and tostring(capRead) or "N/A"
 		local jobShort = type(game.JobId) == "string" and #game.JobId >= 8 and game.JobId:sub(1, 8) or "local"
 		local appFlags, verFlags, unrFlags = FFlagMgr.stats()
-		local flagInfo
-		if Env.setfflag == nil then
-			flagInfo = yn(false)
-		elseif Env.getfflag ~= nil then
-			flagInfo = string.format("%s (%d ver / %d set)", yn(true), verFlags, appFlags)
-		else
-			flagInfo = string.format("%s (%d unverified · no getfflag)", yn(true), appFlags)
-		end
-		local restoreStr = (Env.getfflag ~= nil and unrFlags == 0) and "Exact"
-			or (unrFlags > 0 and ("Partial (" .. tostring(unrFlags) .. " unknown)") or "Unverified")
+		local restoreStr
+		if unrFlags > 0 then restoreStr = "partial; original unknown for " .. tostring(unrFlags)
+		elseif appFlags == 0 then restoreStr = "no pending FFlag restores"
+		elseif Env.setfflag and Env.getfflag then restoreStr = "originals known; restore still pending verification"
+		elseif Env.setfflag then restoreStr = "restore can be requested; readback unavailable"
+		else restoreStr = "setfflag unavailable; originals retained" end
 		local memModeStr = not Env.canFile and "RAM"
 			or (Env.fileWriteOk == false and "File (err)" or "File")
-		setTxt(diagLbl, table.concat({
-			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr .. "  |  Re-pins: " .. tostring(State.reapplyCount),
-			"setfflag: " .. flagInfo .. "  |  Restore: " .. restoreStr,
+		local function mark(value)
+			if value == nil then return "N/A" end
+			return value and "YES" or "NO"
+		end
+		local fflagNames, fflagSeen = {}, {}
+		for name in pairs(FFlagMgr.statuses) do fflagSeen[name] = true end
+		for name in pairs(FFlagMgr.applied) do fflagSeen[name] = true end
+		for name in pairs(FFlagMgr.saved) do fflagSeen[name] = true end
+		for name in pairs(FFlagMgr.unrestorable) do fflagSeen[name] = true end
+		for name in pairs(fflagSeen) do fflagNames[#fflagNames + 1] = name end
+		table.sort(fflagNames)
+		local lines = {
+			"API_REQUESTED: setfpscap API=" .. yn(Env.setfpscap ~= nil) .. " call-no-error=" .. mark(State.capRequestReturned) .. " requested=" .. tostring(State.capRequestValue or "N/A"),
+			"API_READBACK_VERIFIED: getfpscap API=" .. yn(Env.getfpscap ~= nil) .. " value=" .. (State.capReadback and tostring(State.capReadback) or capStr) .. " match=" .. mark(State.capReadbackMatches),
+			"FPS source=RenderStepped dt | PERFORMANCE_OBSERVED average=" .. (Metrics.avgFps and tostring(math.floor(Metrics.avgFps + 0.5)) or "N/A") .. " | display-present FPS=N/A (unsupported)",
+			"Original cap restore=" .. tostring(State.capRestoreStatus) .. " | attempts=" .. tostring(State.keepAliveAttempts) .. "/3 | re-pins=" .. tostring(State.reapplyCount),
+			"setfflag API=" .. yn(Env.setfflag ~= nil) .. " / getfflag API=" .. yn(Env.getfflag ~= nil) .. " | applied=" .. tostring(appFlags) .. " readback matches=" .. tostring(verFlags) .. " | restore=" .. restoreStr,
 			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil) .. "  |  Gfx cache: " .. tostring(Boost.cachedCount()),
 			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. memModeStr .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
-			string.format("Screen: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
-		}, "\n"))
+			string.format("Viewport: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
+			"Runtime errors: " .. tostring(State.runtimeErrors) .. "  |  " .. tostring(State.lastRuntimeError),
+		}
+		for i = 1, #fflagNames do
+			local name = fflagNames[i]
+			local status = getFlagStatus(name)
+			local saved = FFlagMgr.saved[name]
+			local knownOriginal = saved ~= nil and saved ~= FFLAG_UNKNOWN
+			lines[#lines + 1] = string.format(
+				"FFlag %s | APIs set/get=%s/%s | write=%s | read=%s:%s match=%s | original=%s:%s restorable=%s | restore write=%s read=%s:%s match=%s (%s)",
+				name, mark(status.setApi), mark(status.getApi), mark(status.writeResult),
+				mark(status.readResult), tostring(status.readValue or "N/A"), mark(status.matches),
+				mark(status.originalReadResult), tostring(status.originalValue or (knownOriginal and tostring(saved)) or "N/A"),
+				mark(knownOriginal and Env.setfflag ~= nil), mark(status.restoreWriteResult),
+				mark(status.restoreReadResult), tostring(status.restoreReadValue or "N/A"), mark(status.restoreMatches),
+				tostring(status.restoreResult or "not-attempted")
+			)
+		end
+		setTxt(diagLbl, table.concat(lines, "\n"))
 	end
 
 	local unloadArmedBg = C.DangerBg:Lerp(C.Red, 0.28)
@@ -5548,14 +5801,17 @@ stopAll = function(restoreVisuals)
 	if not State.alive then return end
 	State.alive = false
 	Bench.active = false
-	saveConfigNow()
+	State.scanning = false
+	State.scanGen += 1
+	State.serverScanning = false
+	pcall(saveConfigNow)
 
 	if State.afk3dOff then
 		pcall(RunService.Set3dRenderingEnabled, RunService, true)
 	end
-	if State.camConn then State.camConn:Disconnect(); State.camConn = nil end
-	if State.dragMoveConn then State.dragMoveConn:Disconnect(); State.dragMoveConn = nil end
-	if State.dragEndConn then State.dragEndConn:Disconnect(); State.dragEndConn = nil end
+	if State.camConn then pcall(function() State.camConn:Disconnect() end); State.camConn = nil end
+	if State.dragMoveConn then pcall(function() State.dragMoveConn:Disconnect() end); State.dragMoveConn = nil end
+	if State.dragEndConn then pcall(function() State.dragEndConn:Disconnect() end); State.dragEndConn = nil end
 	for i = 1, #State.serverConns do
 		pcall(function() State.serverConns[i]:Disconnect() end)
 	end
@@ -5566,14 +5822,14 @@ stopAll = function(restoreVisuals)
 	table.clear(State.conns)
 
 	if restoreVisuals ~= false then
-		Unlocker.restore()
-		NetOpt.restore()
-		Boost.restoreAll()
-		FFlagMgr.resetAll()
+		pcall(Unlocker.restore)
+		pcall(NetOpt.restore)
+		pcall(Boost.restoreAll)
+		pcall(FFlagMgr.resetAll)
 	else
-		if queueHbConn then queueHbConn:Disconnect(); queueHbConn = nil end
-		if wsAddedConn then wsAddedConn:Disconnect(); wsAddedConn = nil end
-		if lightAddedConn then lightAddedConn:Disconnect(); lightAddedConn = nil end
+		if queueHbConn then pcall(function() queueHbConn:Disconnect() end); queueHbConn = nil end
+		if wsAddedConn then pcall(function() wsAddedConn:Disconnect() end); wsAddedConn = nil end
+		if lightAddedConn then pcall(function() lightAddedConn:Disconnect() end); lightAddedConn = nil end
 	end
 
 	local function clearExports(tbl)
@@ -5603,8 +5859,9 @@ bind(UserInputService.WindowFocused, function()
 	if not State.alive then return end
 	State.ignoreSpikeUntil = os.clock() + 0.65
 	task.defer(function()
-		if CFG.Enabled and CFG.AutoReapply and not State.afk3dOff then Unlocker.apply() end
-		if CFG.NetEnabled then NetOpt.apply() end
+		if not State.alive then return end
+		if CFG.Enabled and CFG.AutoReapply and not State.afk3dOff then safeRunPhase("focus-fps", Unlocker.apply) end
+		if CFG.NetEnabled then safeRunPhase("focus-network", NetOpt.apply) end
 	end)
 end)
 
@@ -5646,7 +5903,7 @@ renderTelemetry = function()
 		if UI.hudDot.BackgroundColor3 ~= fCol then UI.hudDot.BackgroundColor3 = fCol end
 		if UI.lastHudFps ~= curInt then
 			UI.lastHudFps = curInt
-			setTxt(UI.hudFpsLbl, curInt and (curInt .. " FPS") or "-- FPS", fCol)
+			setTxt(UI.hudFpsLbl, curInt and (curInt .. " R-FPS") or "-- R-FPS", fCol)
 		elseif UI.hudFpsLbl.TextColor3 ~= fCol then
 			UI.hudFpsLbl.TextColor3 = fCol
 		end
@@ -5682,7 +5939,9 @@ renderTelemetry = function()
 		local bannerSig = (avgInt or -1) .. ":" .. (Metrics.maxFps and math.floor(Metrics.maxFps + 0.5) or -1)
 			.. ":" .. (CFG.Enabled and "1" or "0") .. ":" .. tostring(CFG.TargetFps)
 			.. ":" .. tostring(State.pacingCap or 0) .. ":" .. (CFG.VsyncHeadroom and "1" or "0")
-			.. ":" .. State.activeMethod .. ":" .. CFG.Lang .. ":" .. ((os.clock() - State.capAppliedAt) > 2.5 and "1" or "0")
+			.. ":" .. State.activeMethod .. ":" .. tostring(State.capRequestAttempted) .. ":" .. tostring(State.capRequestReturned)
+			.. ":" .. tostring(State.capRequestValue) .. ":" .. tostring(State.capReadback) .. ":" .. tostring(State.capReadbackMatches)
+			.. ":" .. CFG.Lang
 		if bannerSig ~= State.lastBannerSig then
 			State.lastBannerSig = bannerSig
 			if updateApiBanner then pcall(updateApiBanner) end
@@ -5702,8 +5961,9 @@ renderTelemetry = function()
 				local eff = Unlocker.effectiveTarget()
 				local scaleTop = math.max(65, Metrics.maxFps * 1.15, (eff > 0 and eff or 120))
 				UI.fpsRefLine.Position = UDim2.new(0, 0, 1 - math.clamp(60 / scaleTop, 0.05, 0.95), 0)
-				local p99Txt = Metrics.p99Ms and string.format(" · P99 %.1fms", Metrics.p99Ms) or ""
-				setTxt(UI.fpsRangeLbl, string.format("min %d · max %d%s", math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5), p99Txt))
+				local rangeTxt = string.format(tr("fpsRangeFmt"), math.floor(Metrics.minFps + 0.5), math.floor(Metrics.maxFps + 0.5))
+				local p99Txt = Metrics.p99Ms and string.format(tr("fpsP99Fmt"), Metrics.p99Ms) or ""
+				setTxt(UI.fpsRangeLbl, rangeTxt .. p99Txt)
 
 				local hIdx = Metrics.histIdx
 				for i = 1, GRAPH_POINTS do
@@ -5789,13 +6049,13 @@ task.spawn(function()
 		task.wait(step)
 		if not State.alive then break end
 
-		pcall(recomputeMetrics)
-		pcall(renderTelemetry)
+			safeRunPhase("metrics", recomputeMetrics)
+			safeRunPhase("telemetry", renderTelemetry)
 
 		elapsedWatchdog += step
 		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 1.0 then
 			elapsedWatchdog = 0
-			pcall(Unlocker.keepAlive)
+			safeRunPhase("fps-keepalive", Unlocker.keepAlive)
 		end
 
 		elapsedRepl += step
@@ -5806,7 +6066,7 @@ task.spawn(function()
 
 		-- Анти-фриз стабилизатор фреймпейсинга (консервативный: 15с триггер, пол 60 FPS для ≥90, кулдаун 30–60с против осцилляции)
 		if CFG.SmoothPacing and CFG.Enabled and not State.afk3dOff and not State.scanning and not Bench.active and Metrics.avgFps ~= nil and Metrics.ringFilled >= MIN_LOW1_SAMPLES then
-			pcall(function()
+			safeRunPhase("frame-pacing", function()
 				local nowP = os.clock()
 				local eff = Unlocker.effectiveTarget()
 				local userMax = (CFG.TargetFps == 0) and 240 or CFG.TargetFps
@@ -5898,12 +6158,12 @@ end)
 -- ============================================================================
 -- Запуск
 -- ============================================================================
-Unlocker.apply()
+safeRunPhase("initial-fps", Unlocker.apply)
 task.delay(1.5, function()
-	if State.alive and CFG.Enabled then Unlocker.apply() end
+	if State.alive and CFG.Enabled then safeRunPhase("delayed-fps-apply", Unlocker.apply) end
 end)
-NetOpt.apply()
-Boost.applyAll()
+safeRunPhase("initial-network", NetOpt.apply)
+safeRunPhase("initial-graphics", Boost.applyAll)
 clampHudPosition()
 if updateApiBanner then updateApiBanner() end
 if updateNetBanner then updateNetBanner() end
