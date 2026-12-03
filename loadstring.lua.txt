@@ -1,4 +1,4 @@
--- UNICRASE FPS — Maximum FPS & Ultra-Smooth Anti-Freeze (v2.3.0 Mobile)
+-- UNICRASE FPS — Maximum FPS & Ultra-Smooth Anti-Freeze (v2.3.1 Mobile)
 -- Лёгкий, 100% честный и обратимый FPS Unlocker + Анти-фриз + Оптимизатор графики + Мониторинг сети + A/B Бенчмарк для Android / iOS
 -- Запуск: loadstring(game:HttpGet("..."))()
 
@@ -96,7 +96,8 @@ do
 	Env.isfile = pickFn("isfile")
 	Env.delfile = pickFn("delfile")
 	Env.protectGui = (type(syn) == "table" and type(syn.protect_gui) == "function") and syn.protect_gui or nil
-	Env.canFile = Env.writefile ~= nil and Env.readfile ~= nil and Env.isfile ~= nil
+	Env.canFile = Env.writefile ~= nil and Env.readfile ~= nil
+	Env.fileWriteOk = nil
 	Env.memRoot = g
 
 	Env.queueOnTeleport = pickFn("queue_on_teleport", "queueonteleport")
@@ -871,6 +872,7 @@ local PROFILE_KEYS = {
 	"FrmLevel", "NoShadows", "NoPostFx", "LowLighting", "NoGrassWater",
 	"NoParticles", "SimpleMaterials", "NoTextures", "HideAccessories",
 	"NoDynamicLights", "LowRenderQuality", "NoMsaa", "AntiFreezeFlags", "WatchNewObjects",
+	"ShowHud", "HudExtra", "ShowGraph", "Animations", "ShowHints", "HudScale",
 }
 
 local CFG = {}
@@ -879,6 +881,8 @@ for k, v in pairs(DEFAULT_CFG) do CFG[k] = v end
 local MemData = {
 	profiles = {},
 	benchA = nil,
+	rev = 0,
+	savedAt = 0,
 }
 
 local function tr(key)
@@ -891,72 +895,213 @@ local function getHint(key)
 	return tbl[key] or HINTS.ru[key]
 end
 
+local function isFiniteNum(v)
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function sanitizeCfgTable(src)
+	local out = {}
+	if type(src) ~= "table" then return out end
+	for k, def in pairs(DEFAULT_CFG) do
+		local v = src[k]
+		if v ~= nil and type(v) == type(def) then
+			if type(def) ~= "number" or isFiniteNum(v) then
+				out[k] = v
+			end
+		end
+	end
+	return out
+end
+
+local function sanitizeBenchTable(src)
+	if type(src) ~= "table" or not isFiniteNum(src.avgFps) then return nil end
+	local out = {}
+	local numKeys = {"avgFps", "minFps", "maxFps", "low1Fps", "avgMs", "stdMs", "p99Ms", "stutters", "avgPing", "maxRam"}
+	for i = 1, #numKeys do
+		local k = numKeys[i]
+		local v = src[k]
+		if isFiniteNum(v) then out[k] = v end
+	end
+	return out
+end
+
+local function buildSnapshot()
+	local cfgCopy = sanitizeCfgTable(CFG)
+	local profCopy = {}
+	for slot = 1, 3 do
+		local sk = tostring(slot)
+		local snap = MemData.profiles[sk] or MemData.profiles[slot]
+		if type(snap) == "table" then
+			local clean = {}
+			for i = 1, #PROFILE_KEYS do
+				local k = PROFILE_KEYS[i]
+				local v = snap[k]
+				local def = DEFAULT_CFG[k]
+				if v ~= nil and type(v) == type(def) and (type(def) ~= "number" or isFiniteNum(v)) then
+					clean[k] = v
+				end
+			end
+			if next(clean) ~= nil then
+				profCopy[sk] = clean
+			end
+		end
+	end
+	return {
+		cfg = cfgCopy,
+		profiles = profCopy,
+		benchA = sanitizeBenchTable(MemData.benchA),
+		rev = MemData.rev,
+		savedAt = MemData.savedAt,
+	}
+end
+
 local function applyLoadedData(data)
 	if type(data) ~= "table" then return end
 	local srcCfg = type(data.cfg) == "table" and data.cfg or data
 	for k, def in pairs(DEFAULT_CFG) do
 		local v = srcCfg[k]
 		if v ~= nil and type(v) == type(def) then
-			CFG[k] = v
+			if type(def) ~= "number" or isFiniteNum(v) then
+				CFG[k] = v
+			end
 		end
 	end
 	if CFG.Lang ~= "ru" and CFG.Lang ~= "en" then CFG.Lang = "ru" end
 	if CFG.LastTab ~= "fps" and CFG.LastTab ~= "net" and CFG.LastTab ~= "boost" and CFG.LastTab ~= "hud" then
 		CFG.LastTab = "fps"
 	end
-	if type(data.profiles) == "table" then
-		MemData.profiles = data.profiles
+	if CFG.Preset ~= "off" and CFG.Preset ~= "balanced" and CFG.Preset ~= "ultra" and CFG.Preset ~= "potato" and CFG.Preset ~= "custom" then
+		CFG.Preset = "off"
 	end
-	if type(data.benchA) == "table" and type(data.benchA.avgFps) == "number" then
-		MemData.benchA = data.benchA
-	end
-end
+	CFG.HudPosX = math.clamp(CFG.HudPosX, 0.01, 0.95)
+	CFG.HudPosY = math.clamp(CFG.HudPosY, 0.01, 0.95)
+	CFG.HudScale = math.clamp(CFG.HudScale, 0.7, 1.5)
+	CFG.ServerMinPlayers = math.clamp(math.floor(CFG.ServerMinPlayers), 0, 99)
+	CFG.FrmLevel = math.clamp(math.floor(CFG.FrmLevel), 0, 10)
+	if CFG.TargetFps < 0 then CFG.TargetFps = 120 end
 
-local function loadConfig()
-	-- 1. Приоритет: постоянный файл на устройстве
-	if Env.canFile then
-		local okEx, exists = pcall(Env.isfile, CONFIG_FILE)
-		if okEx and exists then
-			local okRd, raw = pcall(Env.readfile, CONFIG_FILE)
-			if okRd and type(raw) == "string" and #raw > 0 then
-				local okDec, data = pcall(HttpService.JSONDecode, HttpService, raw)
-				if okDec and type(data) == "table" then
-					applyLoadedData(data)
-					return
+	if type(data.profiles) == "table" then
+		table.clear(MemData.profiles)
+		for slot = 1, 3 do
+			local sk = tostring(slot)
+			local snap = data.profiles[sk] or data.profiles[slot]
+			if type(snap) == "table" then
+				local clean = {}
+				for i = 1, #PROFILE_KEYS do
+					local k = PROFILE_KEYS[i]
+					local v = snap[k]
+					local def = DEFAULT_CFG[k]
+					if v ~= nil and type(v) == type(def) and (type(def) ~= "number" or isFiniteNum(v)) then
+						clean[k] = v
+					end
+				end
+				if next(clean) ~= nil then
+					MemData.profiles[sk] = clean
 				end
 			end
 		end
 	end
-	-- 2. Резерв: память текущей сессии (getgenv/_G)
-	if type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_Mem) == "table" then
-		applyLoadedData(Env.memRoot.UnicraseFPS_Mem)
+	local cleanBench = sanitizeBenchTable(data.benchA)
+	if cleanBench then MemData.benchA = cleanBench end
+	if isFiniteNum(data.rev) and data.rev > MemData.rev then MemData.rev = math.floor(data.rev) end
+	if isFiniteNum(data.savedAt) and data.savedAt > MemData.savedAt then MemData.savedAt = math.floor(data.savedAt) end
+end
+
+local function loadConfig()
+	local fileData = nil
+	if Env.canFile then
+		local tryRead = true
+		if Env.isfile then
+			local okEx, exists = pcall(Env.isfile, CONFIG_FILE)
+			if okEx and exists == false then
+				-- Некоторые мобильные экзекуторы ошибаются в isfile; пробуем readfile напрямую, если нет ошибки
+				tryRead = true
+			end
+		end
+		if tryRead then
+			local okRd, raw = pcall(Env.readfile, CONFIG_FILE)
+			if okRd and type(raw) == "string" and #raw > 0 then
+				local okDec, dec = pcall(HttpService.JSONDecode, HttpService, raw)
+				if okDec and type(dec) == "table" then
+					fileData = dec
+				end
+			end
+		end
+	end
+
+	local ramData = (type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_Mem) == "table")
+		and Env.memRoot.UnicraseFPS_Mem or nil
+
+	if fileData and ramData then
+		local fRev = isFiniteNum(fileData.rev) and fileData.rev or 0
+		local rRev = isFiniteNum(ramData.rev) and ramData.rev or 0
+		local fTs = isFiniteNum(fileData.savedAt) and fileData.savedAt or 0
+		local rTs = isFiniteNum(ramData.savedAt) and ramData.savedAt or 0
+		if rRev > fRev or (rRev == fRev and rTs > fTs) then
+			applyLoadedData(ramData)
+		else
+			applyLoadedData(fileData)
+		end
+	elseif fileData then
+		applyLoadedData(fileData)
+	elseif ramData then
+		applyLoadedData(ramData)
 	end
 end
 
-local saveScheduled = false
+local flushQueued = false
+local fileDirty = false
+local function writeSnapshotToDisk(payload)
+	if not Env.canFile then return false end
+	local okEnc, raw = pcall(HttpService.JSONEncode, HttpService, payload)
+	if not (okEnc and type(raw) == "string") then
+		okEnc, raw = pcall(HttpService.JSONEncode, HttpService, {
+			cfg = payload.cfg,
+			rev = payload.rev,
+			savedAt = payload.savedAt,
+		})
+	end
+	if okEnc and type(raw) == "string" then
+		local okWr = pcall(Env.writefile, CONFIG_FILE, raw)
+		Env.fileWriteOk = okWr
+		return okWr
+	end
+	Env.fileWriteOk = false
+	return false
+end
+
 local function saveConfigNow(force)
-	saveScheduled = false
+	flushQueued = false
+	fileDirty = false
 	if not force and not CFG.AutoSave then return end
-	local payload = {
-		cfg = CFG,
-		profiles = MemData.profiles,
-		benchA = MemData.benchA,
-	}
+	MemData.rev += 1
+	MemData.savedAt = os.time()
+	local payload = buildSnapshot()
+	if type(Env.memRoot) == "table" then
+		pcall(function() Env.memRoot.UnicraseFPS_Mem = payload end)
+	end
+	writeSnapshotToDisk(payload)
+end
+
+local function saveConfig()
+	if not CFG.AutoSave then return end
+	MemData.rev += 1
+	MemData.savedAt = os.time()
+	local payload = buildSnapshot()
 	if type(Env.memRoot) == "table" then
 		pcall(function() Env.memRoot.UnicraseFPS_Mem = payload end)
 	end
 	if not Env.canFile then return end
-	local okEnc, raw = pcall(HttpService.JSONEncode, HttpService, payload)
-	if okEnc and type(raw) == "string" then
-		pcall(Env.writefile, CONFIG_FILE, raw)
-	end
-end
-
-local function saveConfig()
-	if not CFG.AutoSave or saveScheduled then return end
-	saveScheduled = true
-	task.delay(0.45, function()
-		if State.alive then saveConfigNow(false) else saveScheduled = false end
+	fileDirty = true
+	if flushQueued then return end
+	flushQueued = true
+	task.defer(function()
+		flushQueued = false
+		if not fileDirty then return end
+		fileDirty = false
+		local latest = (type(Env.memRoot) == "table" and type(Env.memRoot.UnicraseFPS_Mem) == "table")
+			and Env.memRoot.UnicraseFPS_Mem or buildSnapshot()
+		writeSnapshotToDisk(latest)
 	end)
 end
 
@@ -976,7 +1121,8 @@ local function loadProfileSlot(slot)
 	for i = 1, #PROFILE_KEYS do
 		local k = PROFILE_KEYS[i]
 		local v = snap[k]
-		if v ~= nil and type(v) == type(DEFAULT_CFG[k]) then
+		local def = DEFAULT_CFG[k]
+		if v ~= nil and type(v) == type(def) and (type(def) ~= "number" or isFiniteNum(v)) then
 			CFG[k] = v
 		end
 	end
@@ -988,12 +1134,16 @@ local function resetMemory()
 	for k, v in pairs(DEFAULT_CFG) do CFG[k] = v end
 	table.clear(MemData.profiles)
 	MemData.benchA = nil
+	MemData.rev += 1
+	MemData.savedAt = os.time()
+	fileDirty = false
+	flushQueued = false
 	if type(Env.memRoot) == "table" then
 		pcall(function() Env.memRoot.UnicraseFPS_Mem = nil end)
 	end
-	if Env.delfile and Env.isfile then
-		local okEx, ex = pcall(Env.isfile, CONFIG_FILE)
-		if okEx and ex then pcall(Env.delfile, CONFIG_FILE) end
+	if Env.delfile then
+		local okDel = pcall(Env.delfile, CONFIG_FILE)
+		if not okDel and Env.canFile then saveConfigNow(true) end
 	elseif Env.canFile then
 		saveConfigNow(true)
 	end
@@ -1578,13 +1728,13 @@ end)
 
 function Boost.cachedCount()
 	local n = 0
-	for _ in pairs(Orig.parts) do n += 1 end
-	for _ in pairs(Orig.accParts) do n += 1 end
-	for _ in pairs(Orig.decals) do n += 1 end
-	for _ in pairs(Orig.fx) do n += 1 end
-	for _ in pairs(Orig.lights) do n += 1 end
-	for _ in pairs(Orig.postFx) do n += 1 end
-	for _ in pairs(Orig.atmo) do n += 1 end
+	if Orig.parts then for _ in pairs(Orig.parts) do n += 1 end end
+	if Orig.accParts then for _ in pairs(Orig.accParts) do n += 1 end end
+	if Orig.decals then for _ in pairs(Orig.decals) do n += 1 end end
+	if Orig.fx then for _ in pairs(Orig.fx) do n += 1 end end
+	if Orig.lights then for _ in pairs(Orig.lights) do n += 1 end end
+	if Orig.postFx then for _ in pairs(Orig.postFx) do n += 1 end end
+	if Orig.atmo then for _ in pairs(Orig.atmo) do n += 1 end end
 	return n
 end
 
@@ -2111,6 +2261,21 @@ function Boost.restoreAll()
 	table.clear(pendingQueue)
 	pendingHead, pendingTail = 1, 0
 
+	local prevBoost = {
+		FrmLevel = CFG.FrmLevel,
+		NoShadows = CFG.NoShadows,
+		NoPostFx = CFG.NoPostFx,
+		LowLighting = CFG.LowLighting,
+		NoGrassWater = CFG.NoGrassWater,
+		NoParticles = CFG.NoParticles,
+		SimpleMaterials = CFG.SimpleMaterials,
+		NoTextures = CFG.NoTextures,
+		HideAccessories = CFG.HideAccessories,
+		NoDynamicLights = CFG.NoDynamicLights,
+		LowRenderQuality = CFG.LowRenderQuality,
+		NoMsaa = CFG.NoMsaa,
+		AntiFreezeFlags = CFG.AntiFreezeFlags,
+	}
 	CFG.FrmLevel = 0
 	CFG.NoShadows = false
 	CFG.NoPostFx = false
@@ -2126,6 +2291,8 @@ function Boost.restoreAll()
 	CFG.AntiFreezeFlags = false
 
 	Boost.applyGlobals()
+
+	for k, v in pairs(prevBoost) do CFG[k] = v end
 
 	for part, o in pairs(Orig.parts) do
 		if part and part.Parent then pcall(restorePart, part, o) end
@@ -2321,7 +2488,7 @@ bind(RunService.RenderStepped, function(dt)
 			Metrics.lastInputAt = now
 		end
 	end
-	if dt <= 0.0001 or dt > 5.0 then return end
+	if not (dt > 0.0001 and dt <= 5.0) then return end
 	if now < State.ignoreSpikeUntil and dt > 0.25 then return end
 
 	local idx = (Metrics.ringIdx % BUF_SIZE) + 1
@@ -2456,6 +2623,7 @@ local function recomputeMetrics()
 			-- Считается только при n >= 100 (не путается с Min FPS!) и только когда открыт экран FPS.
 			if n >= MIN_LOW1_SAMPLES and State.menuOpen and State.activeTab == "fps" then
 				local sb = Metrics.sortBuf
+				table.clear(sb)
 				for i = 1, n do sb[i] = Metrics.ring[i] end
 				table.sort(sb)
 				local k = math.max(1, math.ceil(n * 0.01))
@@ -2747,6 +2915,7 @@ end
 
 -- Dirty-check: не перезаписывает TextLabel.Text без изменения (убирает лишний релейаут UI)
 local function setTxt(lbl, text, col)
+	if not lbl then return end
 	if lbl.Text ~= text then lbl.Text = text end
 	if col and lbl.TextColor3 ~= col then lbl.TextColor3 = col end
 end
@@ -3164,10 +3333,18 @@ do
 	bind(hintCloseBtn.Activated, closeHint)
 end
 
-local setMenuOpen
-local function clampHudPosition()
+local setMenuOpen, renderTelemetry, applyLanguageUi
+local function getGuiBounds()
+	local gs = UI.gui and UI.gui.AbsoluteSize or Vector2.zero
+	if gs.X > 10 and gs.Y > 10 then
+		return gs, UI.gui.AbsolutePosition
+	end
 	local cam = workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
+	return (cam and cam.ViewportSize or Vector2.new(800, 400)), Vector2.zero
+end
+
+local function clampHudPosition()
+	local vp = getGuiBounds()
 	local w = math.max(UI.hudPill.AbsoluteSize.X, 96)
 	local h = math.max(UI.hudPill.AbsoluteSize.Y, 32)
 	local maxX = math.max(0.02, (vp.X - w - 8) / math.max(vp.X, 1))
@@ -3262,10 +3439,9 @@ do
 			local delta = Vector2.new(inp.Position.X, inp.Position.Y) - startMouse
 			if not moved and delta.Magnitude > 9 then moved = true end
 			if moved then
-				local cam = workspace.CurrentCamera
-				local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
-				CFG.HudPosX = (startPos.X + delta.X) / math.max(vp.X, 1)
-				CFG.HudPosY = (startPos.Y + delta.Y) / math.max(vp.Y, 1)
+				local vp, origin = getGuiBounds()
+				CFG.HudPosX = (startPos.X - origin.X + delta.X) / math.max(vp.X, 1)
+				CFG.HudPosY = (startPos.Y - origin.Y + delta.Y) / math.max(vp.Y, 1)
 				clampHudPosition()
 			end
 		end)
@@ -3273,7 +3449,7 @@ do
 			if inp ~= dragInput then return end
 			if State.dragMoveConn then State.dragMoveConn:Disconnect(); State.dragMoveConn = nil end
 			if State.dragEndConn then State.dragEndConn:Disconnect(); State.dragEndConn = nil end
-			if moved then saveConfig()
+			if moved then saveConfigNow(false)
 			elseif setMenuOpen then setMenuOpen(not State.menuOpen) end
 		end)
 	end)
@@ -3444,6 +3620,9 @@ local function selectTab(id, silent)
 			BackgroundTransparency = active and 0 or 1,
 			TextColor3 = active and C.DarkText or C.Sub,
 		})
+	end
+	if renderTelemetry and State.menuOpen then
+		pcall(renderTelemetry)
 	end
 end
 
@@ -4725,6 +4904,8 @@ local function buildBoostTab()
 		UI.frmBtns[v] = b
 		bind(b.Activated, function()
 			CFG.FrmLevel = v
+			CFG.Preset = "custom"
+			paintPresets()
 			saveConfig()
 			Boost.applyGlobals()
 			paintFrmButtons()
@@ -5007,6 +5188,7 @@ local function buildHudTab()
 		if paintPresets then paintPresets() end
 		if paintFrmButtons then paintFrmButtons() end
 		if paintScaleBtns then paintScaleBtns() end
+		if applyLanguageUi then applyLanguageUi() end
 		if updateApiBanner then updateApiBanner() end
 		if updateNetBanner then updateNetBanner() end
 		if updateDiagCard then updateDiagCard() end
@@ -5238,11 +5420,13 @@ local function buildHudTab()
 		end
 		local restoreStr = (Env.getfflag ~= nil and unrFlags == 0) and "Exact"
 			or (unrFlags > 0 and ("Partial (" .. tostring(unrFlags) .. " unknown)") or "Unverified")
+		local memModeStr = not Env.canFile and "RAM"
+			or (Env.fileWriteOk == false and "File (err)" or "File")
 		setTxt(diagLbl, table.concat({
 			"setfpscap: " .. yn(Env.setfpscap ~= nil) .. "  |  getfpscap: " .. capStr .. "  |  Re-pins: " .. tostring(State.reapplyCount),
 			"setfflag: " .. flagInfo .. "  |  Restore: " .. restoreStr,
 			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil) .. "  |  Gfx cache: " .. tostring(Boost.cachedCount()),
-			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. (Env.canFile and "File" or "RAM") .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
+			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. memModeStr .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
 			string.format("Screen: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
 		}, "\n"))
 	end
@@ -5302,6 +5486,7 @@ setMenuOpen = function(open, silent)
 		if updateApiBanner then updateApiBanner() end
 		if updateNetBanner then updateNetBanner() end
 		if updateMemStatus then updateMemStatus() end
+		if renderTelemetry then pcall(renderTelemetry) end
 	else
 		if UI.hintOverlay then
 			UI.hintOverlay.Visible = false
@@ -5332,9 +5517,8 @@ bind(UI.minBtn.Activated, function()
 	setMenuOpen(false)
 end)
 
-bind(UI.langBtn.Activated, function()
-	CFG.Lang = (CFG.Lang == "ru") and "en" or "ru"
-	UI.langBtn.Text = string.upper(CFG.Lang)
+applyLanguageUi = function()
+	if UI.langBtn then UI.langBtn.Text = string.upper(CFG.Lang) end
 	for i = 1, #UI.textBindings do
 		local b = UI.textBindings[i]
 		b.lbl.Text = tr(b.key)
@@ -5352,6 +5536,11 @@ bind(UI.langBtn.Activated, function()
 	if UI.hintOverlay and UI.hintOverlay.Visible and UI.activeHintKey then
 		showHint(UI.activeHintKey)
 	end
+end
+
+bind(UI.langBtn.Activated, function()
+	CFG.Lang = (CFG.Lang == "ru") and "en" or "ru"
+	applyLanguageUi()
 	saveConfig()
 end)
 
@@ -5419,6 +5608,21 @@ bind(UserInputService.WindowFocused, function()
 	end)
 end)
 
+bind(UserInputService.WindowFocusReleased, function()
+	if not State.alive then return end
+	if CFG.AutoSave then saveConfigNow(false) end
+end)
+
+bind(LocalPlayer.OnTeleport, function()
+	if not State.alive then return end
+	if CFG.AutoSave then saveConfigNow(false) end
+end)
+
+bind(Players.PlayerRemoving, function(plr)
+	if not State.alive or plr ~= LocalPlayer then return end
+	if CFG.AutoSave then saveConfigNow(false) end
+end)
+
 bind(TeleportService.TeleportInitFailed, function(player, result, msg)
 	if not State.alive or player ~= LocalPlayer then return end
 	local reason = (type(msg) == "string" and #msg > 0) and msg or tostring(result and result.Name or result or "error")
@@ -5426,7 +5630,7 @@ bind(TeleportService.TeleportInitFailed, function(player, result, msg)
 	showToast(string.format(tr("toastTpFail"), reason))
 end)
 
-local function renderTelemetry()
+renderTelemetry = function()
 	local hasFps = Metrics.curFps ~= nil and Metrics.avgFps ~= nil and Metrics.frameMs ~= nil
 	local curInt = hasFps and math.floor(Metrics.curFps + 0.5) or nil
 	local avgInt = hasFps and math.floor(Metrics.avgFps + 0.5) or nil
@@ -5481,7 +5685,7 @@ local function renderTelemetry()
 			.. ":" .. State.activeMethod .. ":" .. CFG.Lang .. ":" .. ((os.clock() - State.capAppliedAt) > 2.5 and "1" or "0")
 		if bannerSig ~= State.lastBannerSig then
 			State.lastBannerSig = bannerSig
-			updateApiBanner()
+			if updateApiBanner then pcall(updateApiBanner) end
 		end
 		setTxt(UI.tileCurFps, curInt and tostring(curInt) or "--", fCol)
 		setTxt(UI.tileAvgFps, avgInt and tostring(avgInt) or "--", hasFps and fpsColor(Metrics.avgFps) or C.Sub)
@@ -5571,7 +5775,7 @@ local function renderTelemetry()
 		local now = os.clock()
 		if updateDiagCard and (now - UI.lastDiagAt >= 1.0) then
 			UI.lastDiagAt = now
-			updateDiagCard()
+			pcall(updateDiagCard)
 		end
 	end
 end
@@ -5585,13 +5789,13 @@ task.spawn(function()
 		task.wait(step)
 		if not State.alive then break end
 
-		recomputeMetrics()
-		renderTelemetry()
+		pcall(recomputeMetrics)
+		pcall(renderTelemetry)
 
 		elapsedWatchdog += step
 		if CFG.AutoReapply and CFG.Enabled and elapsedWatchdog >= 1.0 then
 			elapsedWatchdog = 0
-			Unlocker.keepAlive()
+			pcall(Unlocker.keepAlive)
 		end
 
 		elapsedRepl += step
@@ -5602,87 +5806,91 @@ task.spawn(function()
 
 		-- Анти-фриз стабилизатор фреймпейсинга (консервативный: 15с триггер, пол 60 FPS для ≥90, кулдаун 30–60с против осцилляции)
 		if CFG.SmoothPacing and CFG.Enabled and not State.afk3dOff and not State.scanning and not Bench.active and Metrics.avgFps ~= nil and Metrics.ringFilled >= MIN_LOW1_SAMPLES then
-			local nowP = os.clock()
-			local eff = Unlocker.effectiveTarget()
-			local userMax = (CFG.TargetFps == 0) and 240 or CFG.TargetFps
-			local activeGoal = (eff == 0) and 240 or eff
-			local minFloor = (userMax >= 90) and 60 or 30
-			local severeDrop = (Metrics.avgFps < activeGoal * 0.72) or (Metrics.frameStdMs > 7.5 and Metrics.stutters >= 5)
+			pcall(function()
+				local nowP = os.clock()
+				local eff = Unlocker.effectiveTarget()
+				local userMax = (CFG.TargetFps == 0) and 240 or CFG.TargetFps
+				local activeGoal = (eff == 0) and 240 or eff
+				local minFloor = (userMax >= 90) and 60 or 30
+				local severeDrop = (Metrics.avgFps < activeGoal * 0.72) or (Metrics.frameStdMs > 7.5 and Metrics.stutters >= 5)
 
-			if severeDrop then
-				State.pacingBadTime += step
-				State.pacingGoodTime = 0
-				if State.pacingBadTime >= 15.0 and activeGoal > minFloor then
-					State.pacingBadTime = 0
-					local newTier = nil
-					-- Понижаем строго на 1 ближайшую ступень, не ниже minFloor
-					for i = #PACING_TIERS, 1, -1 do
-						local t = PACING_TIERS[i]
-						if t < activeGoal and t >= minFloor then
-							newTier = t
-							break
-						end
-					end
-					if newTier and newTier ~= State.pacingCap then
-						local failedFast = (State.pacingLastStepUpAt > 0 and (nowP - State.pacingLastStepUpAt) < 20.0)
-						State.pacingCooldownUntil = nowP + (failedFast and 60.0 or 30.0)
-						State.pacingCap = newTier
-						Unlocker.apply()
-						if updateApiBanner then updateApiBanner() end
-						showToast(string.format(tr("toastPacing"), newTier))
-					end
-				end
-			else
-				State.pacingBadTime = math.max(0, State.pacingBadTime - step * 2)
-				if State.pacingCap ~= nil and State.pacingCap < userMax and nowP >= State.pacingCooldownUntil then
-					if Metrics.avgFps >= State.pacingCap * 0.96 and Metrics.frameStdMs < 2.2 and Metrics.stutters == 0 then
-						State.pacingGoodTime += step
-						if State.pacingGoodTime >= 15.0 then
-							State.pacingGoodTime = 0
-							local nextUp = userMax
-							for i = 1, #PACING_TIERS do
-								if PACING_TIERS[i] > State.pacingCap then
-									nextUp = math.min(userMax, PACING_TIERS[i])
-									break
-								end
+				if severeDrop then
+					State.pacingBadTime += step
+					State.pacingGoodTime = 0
+					if State.pacingBadTime >= 15.0 and activeGoal > minFloor then
+						State.pacingBadTime = 0
+						local newTier = nil
+						-- Понижаем строго на 1 ближайшую ступень, не ниже minFloor
+						for i = #PACING_TIERS, 1, -1 do
+							local t = PACING_TIERS[i]
+							if t < activeGoal and t >= minFloor then
+								newTier = t
+								break
 							end
-							State.pacingLastStepUpAt = nowP
-							State.pacingCap = (nextUp >= userMax and CFG.TargetFps ~= 0) and nil or nextUp
+						end
+						if newTier and newTier ~= State.pacingCap then
+							local failedFast = (State.pacingLastStepUpAt > 0 and (nowP - State.pacingLastStepUpAt) < 20.0)
+							State.pacingCooldownUntil = nowP + (failedFast and 60.0 or 30.0)
+							State.pacingCap = newTier
 							Unlocker.apply()
 							if updateApiBanner then updateApiBanner() end
-							showToast(string.format(tr("toastPacing"), Unlocker.effectiveTarget()))
+							showToast(string.format(tr("toastPacing"), newTier))
 						end
-					else
-						State.pacingGoodTime = 0
+					end
+				else
+					State.pacingBadTime = math.max(0, State.pacingBadTime - step * 2)
+					if State.pacingCap ~= nil and State.pacingCap < userMax and nowP >= State.pacingCooldownUntil then
+						if Metrics.avgFps >= State.pacingCap * 0.96 and Metrics.frameStdMs < 2.2 and Metrics.stutters == 0 then
+							State.pacingGoodTime += step
+							if State.pacingGoodTime >= 15.0 then
+								State.pacingGoodTime = 0
+								local nextUp = userMax
+								for i = 1, #PACING_TIERS do
+									if PACING_TIERS[i] > State.pacingCap then
+										nextUp = math.min(userMax, PACING_TIERS[i])
+										break
+									end
+								end
+								State.pacingLastStepUpAt = nowP
+								State.pacingCap = (nextUp >= userMax and CFG.TargetFps ~= 0) and nil or nextUp
+								Unlocker.apply()
+								if updateApiBanner then updateApiBanner() end
+								showToast(string.format(tr("toastPacing"), Unlocker.effectiveTarget()))
+							end
+						else
+							State.pacingGoodTime = 0
+						end
 					end
 				end
-			end
+			end)
 		end
 
 		if CFG.AdaptiveBoost and not State.afk3dOff and not State.scanning and Metrics.avgFps ~= nil then
-			local eff = Unlocker.effectiveTarget()
-			local goal = (CFG.Enabled and eff > 0) and math.min(eff, 120) or 60
-			if Metrics.avgFps < goal * 0.72 then
-				State.adaptiveLowTime += step
-				if State.adaptiveLowTime >= 5.0 then
-					State.adaptiveLowTime = 0
-					local nextPreset = nil
-					if CFG.Preset == "off" then nextPreset = "balanced"
-					elseif CFG.Preset == "balanced" then nextPreset = "ultra"
-					elseif CFG.Preset == "ultra" and Metrics.avgFps < 32 then nextPreset = "potato" end
-					if nextPreset then
-						Boost.applyPreset(nextPreset)
-						if paintPresets then paintPresets() end
-						if paintFrmButtons then paintFrmButtons() end
-						refreshAllControls()
-						local pKey = (nextPreset == "balanced" and "pBalanced")
-							or (nextPreset == "ultra" and "pUltra") or "pPotato"
-						showToast(string.format(tr("toastAdaptive"), tr(pKey)))
+			pcall(function()
+				local eff = Unlocker.effectiveTarget()
+				local goal = (CFG.Enabled and eff > 0) and math.min(eff, 120) or 60
+				if Metrics.avgFps < goal * 0.72 then
+					State.adaptiveLowTime += step
+					if State.adaptiveLowTime >= 5.0 then
+						State.adaptiveLowTime = 0
+						local nextPreset = nil
+						if CFG.Preset == "off" then nextPreset = "balanced"
+						elseif CFG.Preset == "balanced" then nextPreset = "ultra"
+						elseif CFG.Preset == "ultra" and Metrics.avgFps < 32 then nextPreset = "potato" end
+						if nextPreset then
+							Boost.applyPreset(nextPreset)
+							if paintPresets then paintPresets() end
+							if paintFrmButtons then paintFrmButtons() end
+							refreshAllControls()
+							local pKey = (nextPreset == "balanced" and "pBalanced")
+								or (nextPreset == "ultra" and "pUltra") or "pPotato"
+							showToast(string.format(tr("toastAdaptive"), tr(pKey)))
+						end
 					end
+				else
+					State.adaptiveLowTime = math.max(0, State.adaptiveLowTime - step * 2)
 				end
-			else
-				State.adaptiveLowTime = math.max(0, State.adaptiveLowTime - step * 2)
-			end
+			end)
 		end
 	end
 end)
@@ -5696,6 +5904,7 @@ task.delay(1.5, function()
 end)
 NetOpt.apply()
 Boost.applyAll()
+clampHudPosition()
 if updateApiBanner then updateApiBanner() end
 if updateNetBanner then updateNetBanner() end
 if updateDiagCard then updateDiagCard() end
@@ -5707,3 +5916,4 @@ if CFG.MenuOpen == false and not CFG.ShowHud and not C.HasMainTheme then
 	refreshAllControls()
 end
 setMenuOpen(CFG.MenuOpen ~= false, true)
+if renderTelemetry then pcall(renderTelemetry) end
