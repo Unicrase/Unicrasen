@@ -1,4 +1,4 @@
--- UNICRASE FPS — FPS target requester + RenderStepped telemetry (v2.4.0 Mobile)
+-- UNICRASE FPS — FPS target requester + RenderStepped telemetry (v2.4.1 Mobile)
 -- API request, API readback, RenderStepped cadence and display-present FPS are reported separately.
 -- Display-present FPS is not exposed by supported Luau APIs; executor API effects remain unverified unless read back.
 -- Запуск: loadstring(game:HttpGet("..."))()
@@ -12,7 +12,7 @@ do
 	local stopFn = (okG and type(genv) == "table" and type(genv.UnicraseFPS_Stop) == "function" and genv.UnicraseFPS_Stop)
 		or (type(_G.UnicraseFPS_Stop) == "function" and _G.UnicraseFPS_Stop)
 		or nil
-	if stopFn then pcall(stopFn, false) end
+	if stopFn then pcall(stopFn, true) end
 end
 
 local Players = game:GetService("Players")
@@ -1344,6 +1344,22 @@ function FFlagMgr.set(name, value, force)
 	end
 	status.restorePossible = FFlagMgr.saved[name] ~= FFLAG_UNKNOWN and Env.setfflag ~= nil
 	if FFlagMgr.saved[name] ~= FFLAG_UNKNOWN then status.originalValue = tostring(FFlagMgr.saved[name]) end
+
+	-- Fail closed: never write an FFlag unless its original value was readable and can be restored.
+	-- Keep any pre-existing unknown write record, but do not issue additional writes for it.
+	if FFlagMgr.saved[name] == nil or FFlagMgr.saved[name] == FFLAG_UNKNOWN then
+		status.writeResult = nil
+		status.restorePossible = false
+		if FFlagMgr.applied[name] ~= nil then
+			FFlagMgr.unrestorable[name] = true
+			status.restoreResult = "original-unknown; prior request retained"
+			readFlagValue(name, status, strVal)
+			return false, status.matches == true
+		end
+		status.restoreResult = "original-unknown; write skipped"
+		readFlagValue(name, status, strVal)
+		return false, status.matches == true
+	end
 
 	if not force and FFlagMgr.applied[name] == strVal then
 		readFlagValue(name, status, strVal)
@@ -5660,7 +5676,7 @@ local function buildHudTab()
 			"API_READBACK_VERIFIED: getfpscap API=" .. yn(Env.getfpscap ~= nil) .. " value=" .. (State.capReadback and tostring(State.capReadback) or capStr) .. " match=" .. mark(State.capReadbackMatches),
 			"FPS source=RenderStepped dt | PERFORMANCE_OBSERVED average=" .. (Metrics.avgFps and tostring(math.floor(Metrics.avgFps + 0.5)) or "N/A") .. " | display-present FPS=N/A (unsupported)",
 			"Original cap restore=" .. tostring(State.capRestoreStatus) .. " | attempts=" .. tostring(State.keepAliveAttempts) .. "/3 | re-pins=" .. tostring(State.reapplyCount),
-			"setfflag API=" .. yn(Env.setfflag ~= nil) .. " / getfflag API=" .. yn(Env.getfflag ~= nil) .. " | applied=" .. tostring(appFlags) .. " readback matches=" .. tostring(verFlags) .. " | restore=" .. restoreStr,
+			"setfflag API=" .. yn(Env.setfflag ~= nil) .. " / getfflag API=" .. yn(Env.getfflag ~= nil) .. " | tracked/pending=" .. tostring(appFlags) .. " verified readback matches=" .. tostring(verFlags) .. " | restore=" .. restoreStr,
 			"hiddenProp: " .. yn(Env.sethiddenproperty ~= nil) .. "  |  NetAPI: " .. yn(Env.networkSettings ~= nil) .. "  |  Gfx cache: " .. tostring(Boost.cachedCount()),
 			"HTTP: " .. yn(Env.httpRequest ~= nil) .. "  |  Memory: " .. memModeStr .. "  |  AutoHop: " .. yn(Env.queueOnTeleport ~= nil),
 			string.format("Viewport: %dx%d  |  Server: %s  |  CPU%%: N/A (Luau)", math.floor(vp.X), math.floor(vp.Y), jobShort),
